@@ -1,0 +1,124 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using DbMink.Models;
+using DbMink.Services;
+
+namespace DbMink.Views;
+
+public sealed partial class MainWindow
+{
+    private void InitWorkbench()
+    {
+        TableCatalogGrid.SelectionChanged+=(_,_)=>UpdateMenuState();
+        _vm.Tabs.CollectionChanged+=(_,_)=>UpdateMenuState();
+        SqlEditor.TextChanged+=(_,_)=>UpdateMenuState();
+        WhereFilter.TextChanging+=(_,_)=>UpdateFilterSummary();
+        WorkspaceGrid.ColumnDefinitions[0].MaxWidth=500;
+        EditorWorkspaceGrid.SizeChanged+=(_,e)=>EditorWorkspaceGrid.Classes.Set("compact",e.NewSize.Width<680);
+        _vm.Nodes.CollectionChanged+=(_,_)=>{if(ObjectSearchPanel.IsVisible)UpdateObjectMatches();};
+        _vm.PropertyChanged+=(_,e)=>{
+            if(e.PropertyName==nameof(_vm.Busy) && !_vm.Busy && ObjectSearchPanel.IsVisible)UpdateObjectMatches();
+        };
+        SqlEditor.TextArea.SelectionChanged+=(_,_)=>UpdateMenuState();
+        SqlEditor.TextArea.Caret.PositionChanged+=(_,_)=>UpdatePosition();
+        Results.CurrentCellChanged+=(_,_)=>UpdatePosition();
+        Results.GotFocus+=(_,_)=>UpdatePosition();
+        SqlEditor.GotFocus+=(_,_)=>UpdatePosition();
+        QueryTabs.AddHandler(PointerPressedEvent,(_,e)=>{
+            if(e.GetCurrentPoint(QueryTabs).Properties.IsRightButtonPressed && ItemAt<QueryTab>(e.Source) is {} tab)
+                QueryTabs.SelectedItem=tab;
+        },RoutingStrategies.Tunnel);
+    }
+
+    private void UpdatePageActions()
+    {
+        bool catalog=TableCatalogPanel.IsVisible;
+        bool table=_vm.Tab?.IsTableTab==true && !EditorPane.IsVisible;
+        QueryActions.IsVisible=!catalog && !table;
+        TableActions.IsVisible=!catalog && table;
+        StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
+        AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
+        ChartButton.IsEnabled=ExportResultButton.IsEnabled=!catalog && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
+        ColumnSizeButton.IsEnabled=!_vm.Busy && Results.Columns.Count>0;
+        UpdatePosition();
+        UpdateMenuState();
+    }
+
+    private void UpdatePosition()
+    {
+        if(!_vm.HasTab || TableCatalogPanel.IsVisible){PositionStatus.Text="";return;}
+        if(EditorPane.IsVisible && !Results.IsKeyboardFocusWithin){
+            var caret=SqlEditor.TextArea.Caret;
+            PositionStatus.Text=$"行 {caret.Line}　列 {caret.Column}";
+        }else if(Results.SelectedIndex>=0 && Results.CurrentColumn is {} column){
+            var offset=_vm.Tab is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0;
+            PositionStatus.Text=$"行 {offset+Results.SelectedIndex+1}　列 {column.DisplayIndex+1}";
+        }else PositionStatus.Text="";
+    }
+
+    private async void ActiveTableStructure(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Tab is {Table:{} table, Connection:{} profile} && !_vm.IsClosed(profile) && FlushGridEdits())
+            await ShowTableStructure(profile,table);
+    }
+    private void FocusFilter(object? sender,RoutedEventArgs e)=>FocusWhereFilter();
+
+    private void SizeColumns(object? sender,RoutedEventArgs e)
+    {
+        if(_resultRows is null || !FlushGridEdits())return;
+        var typeface=new Typeface(Results.FontFamily);
+        double Measure(string text)=>new FormattedText(text,System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,typeface,12,Brushes.Black).WidthIncludingTrailingWhitespace;
+        for(int i=0;i<Results.Columns.Count;i++){
+            if(Results.Columns[i] is not ResultTextColumn column)continue;
+            // Allow for the header's sort indicator and the cell template's horizontal padding.
+            double width=Measure(column.Header?.ToString()??"")+60;
+            var seen=new HashSet<string>();
+            int samples=Math.Min(_resultRows.Count,500);
+            for(int j=0;j<samples && width<360;j++){
+                int index=(int)((long)j*(_resultRows.Count-1)/Math.Max(1,samples-1));
+                var text=column.CellText(_resultRows[index].Row);
+                if(seen.Add(text))width=Math.Max(width,text.Length>70?360:Measure(text)+50);
+            }
+            column.Width=new DataGridLength(Math.Clamp(Math.Ceiling(width),108,360));
+        }
+    }
+
+    private void TabListOpened(object? sender,EventArgs e)
+    {
+        TabSearch.Text="";
+        PopulateTabList();
+        TabSearch.Focus();
+    }
+    private void FilterTabList(object? sender,TextChangedEventArgs e)=>PopulateTabList();
+    private void PopulateTabList()
+    {
+        var filter=TabSearch.Text?.Trim()??"";
+        var matches=_vm.Tabs.Where(t=>t.Title.Contains(filter,StringComparison.OrdinalIgnoreCase)
+            || t.ContextLabel.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToArray();
+        OpenTabsList.ItemsSource=matches;
+        OpenTabsList.SelectedItem=matches.FirstOrDefault(t=>t==_vm.Tab)??matches.FirstOrDefault();
+        NoTabMatches.IsVisible=matches.Length==0;
+    }
+    private void TabListKeys(object? sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Escape){AllTabsButton.Flyout?.Hide();e.Handled=true;}
+        else if(e.Key==Key.Enter){ActivateTab(OpenTabsList.SelectedItem as QueryTab);e.Handled=true;}
+        else if(TabSearch.IsKeyboardFocusWithin && e.Key is Key.Up or Key.Down && OpenTabsList.ItemCount>0){
+            OpenTabsList.SelectedIndex=Math.Clamp(OpenTabsList.SelectedIndex+(e.Key==Key.Up?-1:1),0,OpenTabsList.ItemCount-1);
+            OpenTabsList.ScrollIntoView(OpenTabsList.SelectedIndex);
+            e.Handled=true;
+        }
+    }
+    private void ActivateListedTab(object? sender,TappedEventArgs e)=>ActivateTab(ItemAt<QueryTab>(e.Source));
+    private void ActivateTab(QueryTab? tab)
+    {
+        if(tab is null || _vm.Busy || !_vm.Tabs.Contains(tab) || !FlushGridEdits())return;
+        AllTabsButton.Flyout?.Hide();
+        CloseCatalog();
+        _vm.Tab=tab;
+        if(EditorPane.IsVisible)SqlEditor.Focus();else Results.Focus();
+    }
+}

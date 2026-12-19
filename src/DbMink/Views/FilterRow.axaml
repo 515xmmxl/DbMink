@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ x:Class="DbMink.Views.FilterRow">
+ <Grid Margin="0,2">
+  <Grid.ColumnDefinitions>
+   <ColumnDefinition Width="1.1*" MaxWidth="340"/>
+   <ColumnDefinition Width="Auto"/>
+   <ColumnDefinition Width="1.6*"/>
+   <ColumnDefinition Width="Auto"/>
+  </Grid.ColumnDefinitions>
+  <ComboBox x:Name="FilterField" PlaceholderText="选择字段" HorizontalAlignment="Stretch" Margin="0,0,6,0"
+            AutomationProperties.Name="筛选字段" MaxDropDownHeight="320" IsTextSearchEnabled="True">
+   <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+  </ComboBox>
+  <ComboBox Grid.Column="1" x:Name="FilterOperator" Width="146" Margin="0,0,6,0" MaxDropDownHeight="360"
+            AutomationProperties.Name="筛选表达式"/>
+  <Grid Grid.Column="2" ColumnDefinitions="*,Auto,*">
+   <TextBox x:Name="FilterValue" Grid.ColumnSpan="3" Watermark="输入值" AutomationProperties.Name="筛选值"/>
+   <TextBlock x:Name="RangeSeparator" Grid.Column="1" Text="至" IsVisible="False" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}"/>
+   <TextBox x:Name="FilterEnd" Grid.Column="2" Watermark="结束值" IsVisible="False" AutomationProperties.Name="范围结束值"/>
+   <TextBlock x:Name="NoValue" Grid.ColumnSpan="3" Text="无需输入值" IsVisible="False" VerticalAlignment="Center" FontSize="12" Margin="8,0" Foreground="{DynamicResource MutedText}"/>
+  </Grid>
+  <Button x:Name="RemoveCondition" Padding="3" Grid.Column="3" Classes="icon" Margin="5,0,0,0" ToolTip.Tip="删除这条条件" AutomationProperties.Name="删除这条条件">
+   <Border Width="13" Height="2" CornerRadius="1" Background="{DynamicResource MutedText}" VerticalAlignment="Center"/>
+  </Button>
+ </Grid>
+</UserControl>

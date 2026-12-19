@@ -1,0 +1,315 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="DbMink.App" Name="DbMink" RequestedThemeVariant="Light">
+  <Application.Resources>
+    <ResourceDictionary>
+      <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
+      <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">6</CornerRadius>
+
+      <!-- Flat dialogs: compact underline tabs, no elevation. -->
+      <ControlTheme x:Key="{x:Type TabControl}" TargetType="TabControl">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="ItemsPanel">
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal"/>
+          </ItemsPanelTemplate>
+        </Setter>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid RowDefinitions="Auto,*">
+              <Border Name="PART_TabStrip" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,0,0,1" Padding="8,0,0,0">
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+              </Border>
+              <ContentPresenter Name="PART_SelectedContentHost" Grid.Row="1"
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                Content="{TemplateBinding SelectedContent}"
+                                ContentTemplate="{TemplateBinding SelectedContentTemplate}"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+      <ControlTheme x:Key="{x:Type TabItem}" TargetType="TabItem">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
+        <Setter Property="Padding" Value="14,8"/>
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                    BorderBrush="Transparent" BorderThickness="0,0,0,2" CornerRadius="0">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                RecognizesAccessKey="True"/>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot">
+          <Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/>
+        </Style>
+        <Style Selector="^:selected">
+          <Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="^:selected:pointerover /template/ Border#PART_LayoutRoot">
+          <Setter Property="Background" Value="Transparent"/>
+        </Style>
+      </ControlTheme>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- 通用数据库工具浅色布局 -->
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="ActionGreen">#13845D</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionAmber">#BB7415</SolidColorBrush>
+          <SolidColorBrush x:Key="FolderFill">#FFF1CE</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusText">#5B6576</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceBackground">#F1F3F7</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarBackground">#F7F8FB</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarHoverBackground">#EEF3FB</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarSelectionBackground">#E3EDFC</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarSearchBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="IconMutedBrush">#7B8596</SolidColorBrush>
+          <SolidColorBrush x:Key="SubtleBackground">#F5F7FA</SolidColorBrush>
+          <SolidColorBrush x:Key="ControlHoverBackground">#ECF1F9</SolidColorBrush>
+          <SolidColorBrush x:Key="PressedBackground">#DCE5F3</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceBorder">#DFE4EC</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceText">#1E2430</SolidColorBrush>
+          <SolidColorBrush x:Key="MutedText">#6A7485</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentBrush">#2F6FEB</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentHoverBrush">#4A85F5</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentPressedBrush">#255FD0</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoftBackground">#E9F1FE</SolidColorBrush>
+          <SolidColorBrush x:Key="ChipBackground">#EFF2F7</SolidColorBrush>
+          <SolidColorBrush x:Key="SelectionBackground">#D8E6FB</SolidColorBrush>
+          <SolidColorBrush x:Key="SelectionText">#15233A</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerBrush">#D94848</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusBackground">#F8F9FC</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush">#DFE4EC</SolidColorBrush>
+          <Thickness x:Key="MenuFlyoutPresenterBorderThemeThickness">1</Thickness>
+          <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver">#ECF1F9</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed">#DCE5F3</SolidColorBrush>
+          <SolidColorBrush x:Key="DialogFooterBackground">#F8F9FC</SolidColorBrush>
+          <SolidColorBrush x:Key="DialogDivider">#EAEDF3</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#DFE4EC</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipForeground">#1E2430</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBorderBrush">#DFE4EC</SolidColorBrush>
+          <Thickness x:Key="ToolTipBorderThemeThickness">1</Thickness>
+
+          <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#FCFDFE"/>
+            <GradientStop Offset="1" Color="#F3F6FA"/>
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="ToolbarBorder">#E1E6EE</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolbarHover">#EAF1FE</SolidColorBrush>
+          <SolidColorBrush x:Key="TabBarBackground">#E9EEF5</SolidColorBrush>
+          <SolidColorBrush x:Key="TabActiveBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TabInactiveBackground">#EFF3F8</SolidColorBrush>
+          <SolidColorBrush x:Key="TabInactiveText">#5B6678</SolidColorBrush>
+          <SolidColorBrush x:Key="GridHeaderBackground">#F4F6FA</SolidColorBrush>
+          <SolidColorBrush x:Key="GridHeaderForeground">#5F6B7D</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHover">#F4F8FF</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHeaderBackground">#F7F8FB</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHeaderForeground">#8A94A5</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusBorder">#E1E6EE</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusAccent">#2F6FEB</SolidColorBrush>
+          <LinearGradientBrush x:Key="StartPanelBackground" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#FCFDFF"/>
+            <GradientStop Offset="1" Color="#F1F4F9"/>
+          </LinearGradientBrush>
+        </ResourceDictionary>
+        <!-- 通用数据库工具深色布局 -->
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="ActionGreen">#53D2A1</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionAmber">#F5B857</SolidColorBrush>
+          <SolidColorBrush x:Key="FolderFill">#503D27</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusText">#AEB7C4</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceBackground">#1E2125</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBackground">#25282D</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarBackground">#1C1F23</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarHoverBackground">#2B3037</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarSelectionBackground">#2E3B52</SolidColorBrush>
+          <SolidColorBrush x:Key="SidebarSearchBackground">#24272C</SolidColorBrush>
+          <SolidColorBrush x:Key="IconMutedBrush">#98A2B1</SolidColorBrush>
+          <SolidColorBrush x:Key="SubtleBackground">#2B2F35</SolidColorBrush>
+          <SolidColorBrush x:Key="ControlHoverBackground">#323840</SolidColorBrush>
+          <SolidColorBrush x:Key="PressedBackground">#3A424D</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceBorder">#363B43</SolidColorBrush>
+          <SolidColorBrush x:Key="WorkspaceText">#E6EAF0</SolidColorBrush>
+          <SolidColorBrush x:Key="MutedText">#9AA4B2</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentBrush">#5B9BFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentHoverBrush">#79AEFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentPressedBrush">#3D7FE0</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoftBackground">#273449</SolidColorBrush>
+          <SolidColorBrush x:Key="ChipBackground">#2B3037</SolidColorBrush>
+          <SolidColorBrush x:Key="SelectionBackground">#2E3B52</SolidColorBrush>
+          <SolidColorBrush x:Key="SelectionText">#F2F6FC</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerBrush">#FF6B6B</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusBackground">#1C1F23</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#25282D</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush">#363B43</SolidColorBrush>
+          <Thickness x:Key="MenuFlyoutPresenterBorderThemeThickness">1</Thickness>
+          <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver">#323840</SolidColorBrush>
+          <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed">#3A424D</SolidColorBrush>
+          <SolidColorBrush x:Key="DialogFooterBackground">#1C1F23</SolidColorBrush>
+          <SolidColorBrush x:Key="DialogDivider">#333840</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground">#25282D</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#363B43</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBackground">#25282D</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipForeground">#E6EAF0</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBorderBrush">#363B43</SolidColorBrush>
+          <Thickness x:Key="ToolTipBorderThemeThickness">1</Thickness>
+
+          <SolidColorBrush x:Key="ToolbarBackground">#22262B</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolbarBorder">#363B43</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolbarHover">#2E3948</SolidColorBrush>
+          <SolidColorBrush x:Key="TabBarBackground">#22262B</SolidColorBrush>
+          <SolidColorBrush x:Key="TabActiveBackground">#25282D</SolidColorBrush>
+          <SolidColorBrush x:Key="TabInactiveBackground">#1E2125</SolidColorBrush>
+          <SolidColorBrush x:Key="TabInactiveText">#9AA4B2</SolidColorBrush>
+          <SolidColorBrush x:Key="GridHeaderBackground">#2B2F35</SolidColorBrush>
+          <SolidColorBrush x:Key="GridHeaderForeground">#9AA4B2</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHover">#2E3948</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHeaderBackground">#22262B</SolidColorBrush>
+          <SolidColorBrush x:Key="GridRowHeaderForeground">#7C8797</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusBorder">#363B43</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusAccent">#5B9BFF</SolidColorBrush>
+          <SolidColorBrush x:Key="StartPanelBackground">#1E2125</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#2F6FEB" />
+        <ColorPaletteResources x:Key="Dark" Accent="#5B9BFF" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+
+    <!-- Flat surfaces: solid fills, crisp borders, no elevation; buttons share a rounded shape. -->
+    <Style Selector="Window"><Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="{DynamicResource WorkspaceBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/></Style>
+    <Style Selector="Window.dialog"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/></Style>
+
+    <Style Selector="TextBlock.dialogTitle"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="TextBlock.dialogSubtitle"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.sectionTitle"><Setter Property="FontSize" Value="13.5"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="TextBlock.fieldLabel"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Right"/></Style>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.hint.error"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/></Style>
+    <Style Selector="Border.dialogHeader"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="24,18,24,14"/></Style>
+    <Style Selector="Border.dialogFooter"><Setter Property="Background" Value="{DynamicResource DialogFooterBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,1,0,0"/><Setter Property="Padding" Value="24,14"/></Style>
+    <Style Selector="Border.dialogDivider"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="{DynamicResource DialogDivider}"/><Setter Property="Margin" Value="0,4,0,16"/></Style>
+    <Style Selector="Border.listRow"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="{DynamicResource DialogDivider}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="8,6"/></Style>
+    <Style Selector="Border.listRow:pointerover"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/></Style>
+    <Style Selector="Border.flatPanel"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12"/></Style>
+    <Style Selector="Border.scrollFade"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="IsHitTestVisible" Value="False"/><Setter Property="Height" Value="28"/><Setter Property="VerticalAlignment" Value="Bottom"/><Setter Property="OpacityMask"><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Offset="0" Color="Transparent"/><GradientStop Offset="1" Color="Black"/></LinearGradientBrush></Setter></Style>
+
+    <Style Selector="Button"><Setter Property="CornerRadius" Value="5"/><Setter Property="Padding" Value="13,6"/><Setter Property="MinHeight" Value="28"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/></Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource PressedBackground}"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentText}"/></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/><Setter Property="TextElement.Foreground" Value="{DynamicResource AccentText}"/></Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentPressedBrush}"/><Setter Property="TextElement.Foreground" Value="{DynamicResource AccentText}"/></Style>
+    <Style Selector="Button.danger"><Setter Property="Background" Value="{DynamicResource DangerBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerBrush}"/><Setter Property="Opacity" Value="0.88"/><Setter Property="TextElement.Foreground" Value="#FFFFFF"/></Style>
+    <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerBrush}"/><Setter Property="Opacity" Value="0.78"/><Setter Property="TextElement.Foreground" Value="#FFFFFF"/></Style>
+    <Style Selector="Button.toolbar"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="10,4"/><Setter Property="MinHeight" Value="30"/></Style>
+    <Style Selector="Button.toolbar:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ToolbarHover}"/></Style>
+    <Style Selector="Button.toolbar:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource PressedBackground}"/></Style>
+    <Style Selector="Button.toolbar:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent"/></Style>
+    <Style Selector="Button.icon"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="6"/><Setter Property="MinHeight" Value="26"/><Setter Property="MinWidth" Value="26"/></Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/></Style>
+    <Style Selector="ToggleButton"><Setter Property="CornerRadius" Value="4"/></Style>
+
+    <Style Selector="TextBox"><Setter Property="CornerRadius" Value="5"/><Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="8,4"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource MutedText}"/></Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
+    <Style Selector="TextBox[AcceptsReturn=True]"><Setter Property="VerticalContentAlignment" Value="Top"/></Style>
+    <Style Selector="ComboBox"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="5"/><Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="8,3"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="BorderBrush" Value="{DynamicResource MutedText}"/></Style>
+    <Style Selector="ComboBox:focus /template/ Border#Background"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
+    <Style Selector="ComboBoxItem"><Setter Property="CornerRadius" Value="2"/><Setter Property="Padding" Value="8,5"/></Style>
+    <Style Selector="CheckBox"><Setter Property="CornerRadius" Value="2"/><Setter Property="MinHeight" Value="28"/><Setter Property="FontSize" Value="12.5"/></Style>
+    <Style Selector="CheckBox /template/ Border#NormalRectangle"><Setter Property="CornerRadius" Value="3"/><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/></Style>
+    <Style Selector="CheckBox:pointerover /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
+    <Style Selector="CheckBox:checked /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
+    <Style Selector="CheckBox:checked:pointerover /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}"/></Style>
+    <Style Selector="CheckBox:checked:pressed /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource AccentPressedBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentPressedBrush}"/></Style>
+    <Style Selector="CheckBox /template/ Path#CheckGlyph"><Setter Property="Fill" Value="{DynamicResource AccentText}"/></Style>
+    <Style Selector="RadioButton"><Setter Property="MinHeight" Value="26"/></Style>
+    <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="3"/><Setter Property="Padding" Value="8,5"/><Setter Property="Margin" Value="0"/></Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/></Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SelectionBackground}"/><Setter Property="TextElement.Foreground" Value="{DynamicResource SelectionText}"/></Style>
+    <Style Selector="ListBox.flat"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="0"/></Style>
+    <Style Selector="TabStripItem"><Setter Property="CornerRadius" Value="0"/></Style>
+    <Style Selector="TreeViewItem"><Setter Property="CornerRadius" Value="3"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="2,2"/></Style>
+
+    <!-- Icon navigation used by settings: centered icon over label, soft selected tile. -->
+    <Style Selector="TabControl.nav /template/ Border#PART_TabStrip"><Setter Property="Background" Value="{DynamicResource SidebarBackground}"/><Setter Property="Padding" Value="4"/><Setter Property="Margin" Value="20,12"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="CornerRadius" Value="10"/><Setter Property="BorderThickness" Value="0"/></Style>
+    <Style Selector="TabItem.nav"><Setter Property="Width" Value="84"/><Setter Property="MinHeight" Value="46"/><Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="6,4"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="Normal"/></Style>
+    <Style Selector="TabItem.nav /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="7"/></Style>
+    <Style Selector="TabItem.nav PathIcon.navIcon"><Setter Property="Foreground" Value="{DynamicResource MutedText}"/></Style>
+    <Style Selector="TabItem.nav TextBlock.navLabel"><Setter Property="Foreground" Value="{DynamicResource MutedText}"/></Style>
+    <Style Selector="TabItem.nav:pointerover /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource SidebarHoverBackground}"/></Style>
+    <Style Selector="TabItem.nav:pointerover PathIcon.navIcon"><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/></Style>
+    <Style Selector="TabItem.nav:pointerover TextBlock.navLabel"><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/></Style>
+    <Style Selector="TabItem.nav:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BoxShadow" Value="0 1 2 0 #1F000000"/></Style>
+    <Style Selector="TabItem.nav:selected:pointerover /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/></Style>
+    <Style Selector="TabItem.nav:selected PathIcon.navIcon"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Style>
+    <Style Selector="TabItem.nav:selected TextBlock.navLabel"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+
+    <Style Selector="DataGrid"><Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="VerticalGridLinesBrush" Value="{DynamicResource WorkspaceBorder}"/></Style>
+    <Style Selector="DataGridCell"><Setter Property="FontSize" Value="11.5"/><Setter Property="MinHeight" Value="25"/><Setter Property="Padding" Value="7,0"/></Style>
+    <Style Selector="DataGridColumnHeader"><Setter Property="CornerRadius" Value="0"/><Setter Property="Background" Value="{DynamicResource GridHeaderBackground}"/><Setter Property="Foreground" Value="{DynamicResource GridHeaderForeground}"/><Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Padding" Value="10,0"/><Setter Property="MinHeight" Value="30"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,0,1,1"/></Style>
+    <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle"><Setter Property="Fill" Value="{DynamicResource GridRowHover}"/><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="DataGridRow:selected"><Setter Property="Background" Value="{DynamicResource SelectionBackground}"/><Setter Property="Foreground" Value="{DynamicResource SelectionText}"/></Style>
+    <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle"><Setter Property="Fill" Value="{DynamicResource SelectionBackground}"/><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="DataGridRow:selected:pointerover /template/ Rectangle#BackgroundRectangle"><Setter Property="Fill" Value="{DynamicResource SelectionBackground}"/><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="DataGridRowHeader"><Setter Property="Background" Value="{DynamicResource GridRowHeaderBackground}"/><Setter Property="Foreground" Value="{DynamicResource GridRowHeaderForeground}"/><Setter Property="FontSize" Value="11"/><Setter Property="MinWidth" Value="44"/><Setter Property="Padding" Value="6,0"/><Setter Property="HorizontalContentAlignment" Value="Right"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,0,1,1"/></Style>
+    <Style Selector="DataGridRow:selected DataGridRowHeader"><Setter Property="Background" Value="{DynamicResource SelectionBackground}"/><Setter Property="Foreground" Value="{DynamicResource SelectionText}"/></Style>
+
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource SidebarSelectionBackground}"/><Setter Property="CornerRadius" Value="3"/></Style>
+    <Style Selector="TreeViewItem:selected"><Setter Property="Foreground" Value="{DynamicResource SelectionText}"/></Style>
+    <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource SidebarHoverBackground}"/><Setter Property="CornerRadius" Value="3"/></Style>
+
+    <Style Selector="MenuItem"><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="10,6"/><Setter Property="MinHeight" Value="26"/></Style>
+    <Style Selector="Menu > MenuItem"><Setter Property="Padding" Value="10,4"/><Setter Property="MinHeight" Value="26"/><Setter Property="FontSize" Value="12.5"/></Style>
+    <Style Selector="Menu > MenuItem:pointerover /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/></Style>
+    <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/></Style>
+    <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource ControlHoverBackground}"/></Style>
+    <Style Selector="MenuItem:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+    <Style Selector="Separator"><Setter Property="Margin" Value="8,4"/></Style>
+    <Style Selector="ContextMenu"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="4"/><Setter Property="WindowManagerAddShadowHint" Value="False"/></Style>
+    <Style Selector="MenuFlyoutPresenter"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="ToolTip"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="7,4"/></Style>
+    <Style Selector="MenuItem.danger"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/></Style>
+
+    <!-- 对话框沿用柔和圆角与宽松按钮间距的通用节奏。 -->
+    <Style Selector="Window.dialog Button"><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="16,6"/></Style>
+    <Style Selector="Window.dialog TextBox"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="CornerRadius" Value="4"/><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="9,5"/></Style>
+    <Style Selector="Window.dialog ComboBox"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="CornerRadius" Value="4"/><Setter Property="MinHeight" Value="32"/></Style>
+    <Style Selector="Window.dialog ComboBox /template/ ContentControl#ContentPresenter"><Setter Property="RenderTransform"><TranslateTransform Y="2"/></Setter></Style>
+    <Style Selector="Window.dialog CheckBox /template/ Border#NormalRectangle"><Setter Property="CornerRadius" Value="3"/></Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,62 @@
+# Local SDK, NuGet cache, and generated release/test artifacts
+/.tools/
+/artifacts/
+
+# .NET / Avalonia build output (all projects)
+**/[Bb]in/
+**/[Oo]bj/
+**/.avalonia-build-tasks/
+
+# IDE user settings; keep shared .vscode settings and workflows trackable
+.vs/
+.idea/
+.qoder/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.sln.iml
+
+# Test results and coverage reports
+**/TestResults/
+**/coverage/
+*.trx
+*.coverage
+*.coveragexml
+coverage.cobertura.xml
+coverage.opencover.xml
+
+# Local environment and credentials (example files may be committed)
+.env
+.env.*
+!.env.example
+!.env.*.example
+secret.key
+*.pfx
+*.p12
+*.ppk
+id_rsa
+id_ed25519
+# Use this directory for a repository-local DBMINK_DATA_DIR
+/.local/
+
+# Temporary files, logs, and OS metadata
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+# Python release tooling cache
+__pycache__/
+*.pyc
+
+# Sparkle signing key exports
+/sparkle-private-key
+/.sparkle-private-key
