@@ -45,7 +45,14 @@ public sealed partial class MainWindow
     private async void ChangeDatabase(object? sender,SelectionChangedEventArgs e)
     {
         if(_loadingDatabases||DatabasePicker.SelectedItem is not string database||database==_vm.CurrentProfile?.Database)return;
-        try{if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");_vm.SelectDatabase(database);CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();await ShowTableCatalog();}
+        bool catalog=TableCatalogPanel.IsVisible;
+        bool tableTab=_vm.Tab?.IsTableTab==true;
+        try{
+            if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");
+            _vm.SelectDatabase(database);
+            CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();
+            if(catalog||tableTab)await ShowTableCatalog();
+        }
         catch(Exception ex){_vm.Log(ex.Message);_loadingDatabases=true;DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;_loadingDatabases=false;}
     }
     private async void ReloadDatabases(object? sender,RoutedEventArgs e)=>await RefreshDatabasePicker(true);

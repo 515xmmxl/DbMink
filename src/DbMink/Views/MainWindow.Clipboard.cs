@@ -17,12 +17,25 @@ public sealed partial class MainWindow
         var cell=source as DataGridCell??source.FindAncestorOfType<DataGridCell>();
         if(cell is not {DataContext:ResultRow row,Tag:ResultTextColumn column})return;
         if(!FlushGridEdits()){e.Handled=true;return;}
-        if(!Results.SelectedItems.Contains(row))Results.SelectedItem=row;
-        Results.CurrentColumn=column;
+        var key=(row.Row,column.ColumnIndex);
+        if(_cellSelectionMode && _cellSelection.Contains(key))
+        {
+            // Keep the multi-cell selection; only move the active target to the clicked cell.
+            SetGridCurrent(row,column);
+            UpdateSelectionUi();
+            return;
+        }
+        SelectSingleCell(row,column);
+        UpdateSelectionUi();
     }
 
     private ResultRow[] SelectedRows()
     {
+        if(_cellSelectionMode && _cellSelection.Count>0)
+        {
+            var selectedRows=_cellSelection.Select(c=>c.Row).ToHashSet();
+            return _resultRows?.Where(r=>selectedRows.Contains(r.Row)).ToArray()??[];
+        }
         var selected=Results.SelectedItems.OfType<ResultRow>().ToHashSet();
         return _resultRows?.Where(selected.Contains).ToArray()??[];
     }

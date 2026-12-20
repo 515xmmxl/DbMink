@@ -86,5 +86,40 @@ internal static class EditingChecks
             bool uncertain=false;try{await RelationalBatchWriter.ApplyAsync(db,commands,CancellationToken.None);}catch(EditCommitUncertainException){uncertain=true;}
             check(uncertain,"rollback failure blocks unsafe retry");
         }
+
+        var clipboardRows=GridClipboard.Parse("a\tb\r\n\"line1\nline2\"\t\"say \"\"hi\"\"\"\r\n");
+        check(clipboardRows.Count==2&&clipboardRows[0].SequenceEqual(["a","b"])&&clipboardRows[1][0]=="line1\nline2"&&clipboardRows[1][1]=="say \"hi\"","grid clipboard parses quoted TSV with embedded newlines and quotes");
+        var roundTrip=GridClipboard.Parse(GridClipboard.Format(clipboardRows));
+        check(roundTrip.Count==2&&roundTrip[1][0]=="line1\nline2"&&roundTrip[1][1]=="say \"hi\"","grid clipboard format round-trips multi-cell content");
+        check(GridClipboard.Parse("NULL")[0][0]=="NULL"&&GridClipboard.Parse("a\t\tb")[0].SequenceEqual(["a","","b"]),"grid clipboard preserves NULL tokens and empty cells");
+        check(GridClipboard.Parse("a\tb\n")[0].SequenceEqual(["a","b"]),"grid clipboard ignores a trailing line break");
+
+        ColumnInfo[] batchSchema=[new("id","integer",false,true,"","",IsGenerated:true),new("name","varchar(80)",true,false,"",""),new("qty","integer",false,false,"",""),new("body","text",true,false,"","")];
+        QueryResult batchOriginal=new(["id","name","qty","body"],[new object?[]{1,"A",10,"old body"},new object?[]{2,"B",20,"body2"},new object?[]{3,null,30,"body3"}],0,false,[typeof(int),typeof(string),typeof(int),typeof(string)],new[]{3});
+        var batch=new TableEditSession(batchOriginal,batchSchema,DatabaseKind.PostgreSQL);
+        check(!batch.CanEditColumn(0)&&!batch.CanEditColumn(3)&&batch.CanEditColumn(1)&&batch.CanEditColumn(2),"batch session keeps generated and preview columns read-only");
+        check(batch.ColumnReadOnlyReason(0)!.Contains("生成")&&batch.ColumnReadOnlyReason(3)!.Contains("大字段")&&batch.ColumnReadOnlyReason(1) is null,"read-only reasons explain generated and preview columns");
+        var batchResult=batch.SetValues([
+            new CellEditInput(batch.Data.Rows[0],0,"99"),new CellEditInput(batch.Data.Rows[0],1," Alice "),
+            new CellEditInput(batch.Data.Rows[1],2,"42"),new CellEditInput(batch.Data.Rows[2],3,"ignored")]);
+        check(batchResult.Applied==2&&batchResult.SkippedReadOnly==2&&batch.Data.Rows[0][1].Equals(" Alice ")&&(int)batch.Data.Rows[1][2]==42&&batch.PendingCount==2,
+            "batch set values converts types, skips read-only cells and stages rows");
+        bool invalidBatch=false;try{batch.SetValues([new CellEditInput(batch.Data.Rows[0],2,"not-an-int")]);}catch(FormatException){invalidBatch=true;}
+        check(invalidBatch&&(int)batch.Data.Rows[0][2]==10,"invalid batch input leaves every cell unchanged");
+        bool nullRejected=false;try{batch.SetValues([new CellEditInput(batch.Data.Rows[0],2,null)]);}catch(FormatException){nullRejected=true;}
+        check(nullRejected&&(int)batch.Data.Rows[0][2]==10,"batch set values rejects NULL for non-nullable fields");
+        batch.Revert();
+        var nulls=batch.SetNullCells([(batch.Data.Rows[0],0),(batch.Data.Rows[0],1),(batch.Data.Rows[0],2),(batch.Data.Rows[1],3)]);
+        check(nulls.Applied==1&&nulls.SkippedReadOnly==2&&nulls.SkippedNotNull==1&&batch.Data.Rows[0].IsNull(1)&&batch.PendingCount==1,"batch set NULL skips read-only and non-nullable cells");
+        batch.Revert();
+        var addedBatch=batch.AddRow();addedBatch[1]="New";addedBatch[2]=5;
+        batch.SetNullCells([(addedBatch,1)]);
+        check(batch.GetChanges().Single().Values.ContainsKey("name")&&batch.GetChanges().Single().Values["name"] is null,"batch set NULL on an added row records an explicit NULL");
+        batch.Revert();
+        batch.Data.Rows[0][1]="Same";batch.Data.Rows[0][2]=7;
+        var filled=batch.FillDown([(batch.Data.Rows[0],0),(batch.Data.Rows[1],0),(batch.Data.Rows[0],1),(batch.Data.Rows[1],1),(batch.Data.Rows[2],1),(batch.Data.Rows[0],2),(batch.Data.Rows[1],2),(batch.Data.Rows[2],2)]);
+        check(filled.Applied==4&&filled.SkippedReadOnly==2&&batch.Data.Rows[1][1].Equals("Same")&&batch.Data.Rows[2][1].Equals("Same")&&(int)batch.Data.Rows[1][2]==7&&(int)batch.Data.Rows[2][2]==7&&batch.PendingCount==3,
+            "fill down copies each column's first selected value to the remaining rows");
+        batch.Revert();
     }
 }

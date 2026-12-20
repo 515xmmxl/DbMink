@@ -116,6 +116,18 @@ internal static class DatabaseFeatureChecks
         catalog.IsVisible=true;
         typeof(MainWindow).GetMethod("CloseCatalog",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(window,null);
         check(!catalog.IsVisible,"leaving catalog hides its overlay immediately");
+        factoryField.SetValue(vm,new Func<ConnectionProfile,IDbProvider>(p=>new Probe(p,capturedSql)));
+        sqlEditor.Text="SELECT database_name();";capturedSql.Clear();
+        picker.SelectedItem="sales";Dispatcher.UIThread.RunJobs();
+        check(vm.Tab?.Connection?.Database=="sales"&&!catalog.IsVisible&&editor.IsVisible,
+            "switching database on a query tab keeps the query page instead of opening the table catalog");
+        var switchRun=(Task)typeof(MainWindow).GetMethod("Run",flags)!.Invoke(window,[false])!;
+        deadline=DateTime.UtcNow.AddSeconds(5);
+        while(!switchRun.IsCompleted&&DateTime.UtcNow<deadline){Dispatcher.UIThread.RunJobs();Thread.Sleep(1);}
+        check(switchRun.IsCompleted&&vm.Tab?.Result?.Rows[0][0]?.ToString()=="sales",
+            "executing after switching database targets the newly selected database");
+        picker.SelectedItem="warehouse";Dispatcher.UIThread.RunJobs();
+        factoryField.SetValue(vm,originalFactory);
         var catalogField=typeof(MainWindow).GetField("_catalogTables",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
         catalogField.SetValue(window,new DbObject[]{new("warehouse","public","orders","表"),new("warehouse","audit","events","表")});
         var filter=window.FindControl<TextBox>("TableCatalogFilter")!;filter.Text=" audit ";Dispatcher.UIThread.RunJobs();

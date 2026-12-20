@@ -1,0 +1,382 @@
+using System.Data;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DbMink.Models;
+using DbMink.Services;
+
+namespace DbMink.Views;
+
+public sealed partial class MainWindow
+{
+    private bool IsWritableSession(out TableEditSession? session)
+    {
+        session=_vm.Tab?.Edits;
+        return !_vm.Busy && !Results.IsReadOnly && session is {CommitUncertain:false}
+            && (_vm.Tab?.Connection is not {} connection || !_vm.IsClosed(connection));
+    }
+
+    private bool CanEditCell(ResultRow row,ResultTextColumn column,bool report)
+    {
+        if(!IsWritableSession(out var session) || session is null)
+        {
+            if(report)_vm.Log("当前结果只读：仅从对象树打开的有主键关系表可编辑。","Warn");
+            return false;
+        }
+        if(!session.CanEditColumn(column.ColumnIndex))
+        {
+            if(report)
+            {
+                var reason=session.ColumnReadOnlyReason(column.ColumnIndex)??"当前字段只读";
+                var name=column.ColumnIndex>=0&&column.ColumnIndex<session.Columns.Count?session.Columns[column.ColumnIndex].Name:column.Header?.ToString();
+                _vm.Log($"字段 {name} 只读：{reason}。","Warn");
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private void EditCurrentCell(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Busy || IsGridEditing() || !FlushGridEdits())return;
+        if(!TryGetActiveCell(out var row,out var column))
+        {
+            _vm.Log("请先选择要编辑的单元格。","Warn");
+            return;
+        }
+        BeginEditingCell(row,column);
+    }
+
+    private void BeginEditingCell(ResultRow row,ResultTextColumn column)
+    {
+        if(IsGridEditing())return;
+        if(!CanEditCell(row,column,true))return;
+        if(!_cellSelectionMode || !_cellSelection.Contains((row.Row,column.ColumnIndex)))SelectSingleCell(row,column);
+        Results.Focus();
+        if(!Results.BeginEdit())_vm.Log("无法进入单元格编辑，请重新选择该单元格。","Warn");
+    }
+
+    private void StartEditingCell(ResultRow row,ResultTextColumn column,string initialText)
+    {
+        if(!CanEditCell(row,column,true))return;
+        SelectSingleCell(row,column);
+        Results.Focus();
+        if(!Results.BeginEdit()){_vm.Log("无法进入单元格编辑，请重新选择该单元格。","Warn");return;}
+        Dispatcher.UIThread.Post(()=>{
+            if(!IsGridEditing())return;
+            var editor=Results.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t=>t.IsEffectivelyVisible);
+            if(editor is null)return;
+            editor.Text=initialText;
+            editor.CaretIndex=initialText.Length;
+            editor.Focus();
+        },DispatcherPriority.Input);
+    }
+
+    private void LogBatchResult(string action,EditBatchResult result,string? extra=null)
+    {
+        var parts=new List<string>{$"{action} {result.Applied} 个单元格"};
+        if(result.SkippedReadOnly>0)parts.Add($"跳过 {result.SkippedReadOnly} 个只读单元格");
+        if(result.SkippedNotNull>0)parts.Add($"跳过 {result.SkippedNotNull} 个不允许 NULL 的单元格");
+        if(!string.IsNullOrEmpty(extra))parts.Add(extra);
+        _vm.Log(string.Join("，",parts)+"；改动已暂存，点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||result.SkippedNotNull>0?"Warn":"Info");
+    }
+
+    private void SetCellNull(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        var cells=TargetCells();
+        if(cells.Count==0){_vm.Log("请先选择要设为 NULL 的单元格。","Warn");return;}
+        try{
+            var result=session.SetNullCells(cells);
+            if(result.Applied==0)
+            {
+                if(result.SkippedReadOnly>0)_vm.Log("选中的单元格均不可编辑。","Warn");
+                else if(result.SkippedNotNull>0)_vm.Log("选中的字段不允许 NULL。","Warn");
+                else _vm.Log("没有可设为 NULL 的单元格。","Warn");
+            }
+            else LogBatchResult("已设为 NULL：",result);
+            UpdateEditControls();
+            UpdateSelectionUi();
+        }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
+    }
+
+    private void FillDown(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        var cells=TargetCells();
+        if(cells.Count==0){_vm.Log("请先选择要填充的单元格区域。","Warn");return;}
+        if(!cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1))
+        {
+            _vm.Log("向下填充至少需要同一列选中两行。","Warn");
+            return;
+        }
+        try{
+            var result=session.FillDown(cells);
+            LogBatchResult("已向下填充：",result);
+            UpdateEditControls();
+            UpdateSelectionUi();
+        }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
+    }
+
+    private void SelectCurrentColumn(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Busy || !FlushGridEdits())return;
+        if(!TryGetActiveCell(out _,out var column)){_vm.Log("请先选择该列中的任意单元格。","Warn");return;}
+        SelectColumnCells(column);
+        Results.Focus();
+    }
+
+    private async void SetCellValue(object? sender,RoutedEventArgs e)=>await ShowSetValueDialogAsync();
+
+    private async Task ShowSetValueDialogAsync()
+    {
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        var cells=TargetCells();
+        if(cells.Count==0){_vm.Log("请先选择要修改的单元格。","Warn");return;}
+        var selectedColumns=cells.Select(c=>c.Column).Distinct().OrderBy(c=>c).ToArray();
+        var editableColumns=selectedColumns.Where(c=>session.CanEditColumn(c)).ToArray();
+        if(editableColumns.Length==0)
+        {
+            var reasons=string.Join("；",selectedColumns.Select(c=>$"{session.Columns[c].Name}：{session.ColumnReadOnlyReason(c)}"));
+            _vm.Log("选中的单元格均只读："+reasons,"Warn");
+            return;
+        }
+        int skippedReadOnly=cells.Count(c=>!session.CanEditColumn(c.Column));
+        var window=DialogUi.Dialog("设置单元格值",480);
+        window.SizeToContent=SizeToContent.Height;window.CanResize=false;
+        var inputs=new Dictionary<int,TextBox>();
+        var checks=new Dictionary<int,CheckBox>();
+        var body=new StackPanel{Margin=new Thickness(24,18),Spacing=0};
+        bool single=editableColumns.Length==1;
+        foreach(var columnIndex in editableColumns)
+        {
+            var column=session.Columns[columnIndex];
+            var box=new TextBox{Watermark="输入新值，回车应用"};
+            inputs[columnIndex]=box;
+            if(single)
+            {
+                body.Children.Add(DialogUi.Field($"{column.Name} ({column.Type})",box));
+            }
+            else
+            {
+                var check=new CheckBox{Content=$"{column.Name} ({column.Type})"};
+                checks[columnIndex]=check;
+                var row=new Grid{ColumnDefinitions=new ColumnDefinitions("Auto,*"),Margin=new Thickness(0,0,0,10)};
+                row.Children.Add(check);
+                box.Margin=new Thickness(10,0,0,0);
+                Grid.SetColumn(box,1);row.Children.Add(box);
+                body.Children.Add(row);
+            }
+        }
+        var summary=$"将修改选中的 {cells.Count-skippedReadOnly} 个可编辑单元格"+(skippedReadOnly>0?$"（另有 {skippedReadOnly} 个只读单元格将跳过）":"")+(single?"":"；请勾选并填写需要修改的列");
+        body.Children.Add(new TextBlock{Text=summary,Classes={"hint"},TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,4)});
+        var status=DialogUi.Status();
+        var apply=DialogUi.Primary("应用",()=>{},88);
+        var cancel=DialogUi.Secondary("取消",()=>window.Close(),88);
+        void Apply()
+        {
+            try{
+                var edits=new List<CellEditInput>();
+                foreach(var columnIndex in editableColumns)
+                {
+                    if(!single && checks[columnIndex].IsChecked!=true)continue;
+                    var raw=inputs[columnIndex].Text??"";
+                    foreach(var cell in cells)
+                        if(cell.Column==columnIndex)edits.Add(new CellEditInput(cell.Row,columnIndex,raw));
+                }
+                if(edits.Count==0){DialogUi.Error(status,"请至少填写一列的输入框。");return;}
+                var result=session.SetValues(edits);
+                window.Close();
+                _vm.Log($"设置值完成：修改 {result.Applied} 个单元格"+(result.SkippedReadOnly+skippedReadOnly>0?$"，跳过 {result.SkippedReadOnly+skippedReadOnly} 个只读单元格":"")+"；改动已暂存，点击“提交变更”后写入数据库。","Info");
+                UpdateEditControls();
+                UpdateSelectionUi();
+            }catch(Exception ex){DialogUi.Error(status,ex.Message);}
+        }
+        apply.Click+=(_,_)=>Apply();
+        foreach(var box in inputs.Values)
+            box.KeyDown+=(_,args)=>{if(args.Key==Key.Enter){args.Handled=true;Apply();}};
+        window.Content=DialogUi.Shell("设置单元格值",$"{cells.Count} 格 · 单列直接输入，多列按列填写",
+            new Border{Padding=new Thickness(0),Child=new ScrollViewer{MaxHeight=420,Content=body}},DialogUi.Footer(status,cancel,apply));
+        window.Opened+=(_,_)=>inputs[editableColumns[0]].Focus();
+        await window.ShowDialog(this);
+    }
+
+    private async void CopySelection(object? sender,RoutedEventArgs e)=>await CopySelectionAsync();
+
+    private async Task CopySelectionAsync()
+    {
+        if(_vm.Busy || !FlushGridEdits() || Clipboard is not {} clipboard)return;
+        var cells=TargetCells();
+        if(cells.Count==0){_vm.Log("请先选择要复制的单元格。","Warn");return;}
+        var selectedRows=cells.Select(c=>c.Row).ToHashSet();
+        var selectedColumns=cells.Select(c=>c.Column).ToHashSet();
+        var columns=DisplayColumns().Where(c=>selectedColumns.Contains(c.ColumnIndex)).ToArray();
+        var rows=_resultRows?.Where(r=>selectedRows.Contains(r.Row)).ToArray()??[];
+        if(columns.Length==0||rows.Length==0)return;
+        var cellSet=cells.ToHashSet();
+        bool preview=false;
+        var lines=new List<IReadOnlyList<string>>();
+        foreach(var row in rows)
+        {
+            var fields=new List<string>(columns.Length);
+            foreach(var column in columns)
+            {
+                if(cellSet.Contains((row.Row,column.ColumnIndex)))
+                {
+                    fields.Add(column.CellText(row.Row));
+                    if(column.Previewed)preview=true;
+                }
+                else fields.Add("");
+            }
+            lines.Add(fields);
+        }
+        await clipboard.SetTextAsync(GridClipboard.Format(lines));
+        _vm.Log($"已复制选区 {cells.Count} 个单元格"+(preview?"（大字段为预览内容）":"")+"。",preview?"Warn":"Info");
+    }
+
+    private (int TopRow,int LeftColumn)? SelectionTopLeft()
+    {
+        var cells=TargetCells();
+        if(cells.Count==0 || _resultRows is null || _resultRows.Count==0)return null;
+        var columns=DisplayColumns();
+        if(columns.Length==0)return null;
+        var rowIndexes=_resultRows.Select((r,i)=>(r.Row,i)).GroupBy(x=>x.Row).ToDictionary(g=>g.Key,g=>g.First().i);
+        var columnIndexes=columns.Select((c,i)=>(c.ColumnIndex,i)).GroupBy(x=>x.ColumnIndex).ToDictionary(g=>g.Key,g=>g.First().i);
+        int top=_resultRows.Count,left=columns.Length;
+        foreach(var cell in cells)
+        {
+            if(rowIndexes.TryGetValue(cell.Row,out var rowIndex))top=Math.Min(top,rowIndex);
+            if(columnIndexes.TryGetValue(cell.Column,out var columnIndex))left=Math.Min(left,columnIndex);
+        }
+        return top>=_resultRows.Count||left>=columns.Length?null:(top,left);
+    }
+
+    private async void PasteSelection(object? sender,RoutedEventArgs e)=>await PasteSelectionAsync();
+
+    private async Task PasteSelectionAsync()
+    {
+        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Clipboard is not {} clipboard)return;
+        string? text;
+        try{text=await clipboard.GetTextAsync();}catch(Exception ex){_vm.Log("读取剪贴板失败："+ex.Message,"Warn");return;}
+        if(string.IsNullOrEmpty(text)){_vm.Log("剪贴板为空，没有可粘贴的数据。","Warn");return;}
+        if(_vm.Busy || !ReferenceEquals(_vm.Tab?.Edits,session) || Results.IsReadOnly){_vm.Log("编辑会话已变化，粘贴已取消。","Warn");return;}
+        if(!FlushGridEdits())return;
+        var grid=GridClipboard.Parse(text);
+        if(grid.Count==0||grid.All(r=>r.Length==0)){_vm.Log("剪贴板为空，没有可粘贴的数据。","Warn");return;}
+        var rows=_resultRows;var columns=DisplayColumns();
+        if(rows is null||rows.Count==0||columns.Length==0){_vm.Log("当前没有可粘贴的行。","Warn");return;}
+        var origin=SelectionTopLeft();
+        if(origin is null && Results.SelectedItem is ResultRow selected && Results.CurrentColumn is ResultTextColumn current)
+        {
+            int rowIndex=rows.IndexOf(selected),columnIndex=DisplayIndexOfColumn(current);
+            if(rowIndex>=0&&columnIndex>=0)origin=(rowIndex,columnIndex);
+        }
+        if(origin is not {} topLeft){_vm.Log("请先选择粘贴的目标单元格。","Warn");return;}
+        int maxColumns=grid.Max(r=>r.Length);
+        if(maxColumns==0){_vm.Log("剪贴板为空，没有可粘贴的数据。","Warn");return;}
+        var inputs=new List<CellEditInput>();
+        int ignoredRows=0,ignoredColumns=0;
+        for(int r=0;r<grid.Count;r++)
+        {
+            int targetRow=topLeft.TopRow+r;
+            if(targetRow>=rows.Count){ignoredRows++;continue;}
+            var resultRow=rows[targetRow];
+            for(int c=0;c<grid[r].Length;c++)
+            {
+                int targetColumn=topLeft.LeftColumn+c;
+                if(targetColumn>=columns.Length){ignoredColumns++;continue;}
+                var token=grid[r][c];
+                object? value=token=="NULL"?null:token;
+                inputs.Add(new CellEditInput(resultRow.Row,columns[targetColumn].ColumnIndex,value));
+            }
+        }
+        if(inputs.Count==0){_vm.Log("选区超出当前页，未粘贴任何数据。","Warn");return;}
+        try{
+            var result=session.SetValues(inputs);
+            int appliedRows=Math.Min(grid.Count,rows.Count-topLeft.TopRow);
+            int appliedColumns=Math.Min(maxColumns,columns.Length-topLeft.LeftColumn);
+            SelectCellRectangle(topLeft.TopRow,topLeft.LeftColumn,topLeft.TopRow+appliedRows-1,topLeft.LeftColumn+appliedColumns-1);
+            var parts=new List<string>{$"已粘贴 {result.Applied} 个单元格"};
+            if(result.SkippedReadOnly>0)parts.Add($"跳过 {result.SkippedReadOnly} 个只读单元格");
+            if(ignoredRows>0)parts.Add($"{ignoredRows} 行超出当前页未粘贴");
+            if(ignoredColumns>0)parts.Add($"{ignoredColumns} 列超出表格未粘贴");
+            _vm.Log(string.Join("，",parts)+"；改动已暂存，点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||ignoredRows>0||ignoredColumns>0?"Warn":"Info");
+            UpdateEditControls();
+            UpdateSelectionUi();
+        }catch(Exception ex){_vm.Log("粘贴失败，未修改任何单元格："+ex.Message,"Warn");}
+    }
+
+    private void UpdateCellMenuState()
+    {
+        if(Results?.ContextMenu is null)return;
+        bool editable=IsWritableSession(out var session) && session is not null;
+        bool hasCells=HasTargetCells();
+        var cells=hasCells?TargetCells():[];
+        bool hasEditableCell=editable && cells.Any(c=>session!.CanEditColumn(c.Column));
+        bool hasActive=TryGetActiveCell(out _,out var active);
+        EditCellMenu.IsEnabled=editable && hasActive && session!.CanEditColumn(active.ColumnIndex);
+        SetCellValueMenu.IsEnabled=editable && hasEditableCell;
+        NullCellMenu.IsEnabled=editable && hasEditableCell;
+        FillDownMenu.IsEnabled=editable && hasEditableCell && cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1);
+        SelectColumnMenu.IsEnabled=!_vm.Busy && hasActive && _resultRows is {Count:>0};
+        CopySelectionMenu.IsEnabled=hasCells;
+        PasteSelectionMenu.IsEnabled=editable && hasActive && _resultRows is {Count:>0};
+    }
+
+    private void UpdateSelectionActionStates()
+    {
+        var session=_vm.Tab?.Edits;
+        bool writable=session is {CommitUncertain:false} && !_vm.Busy
+            && (_vm.Tab?.Connection is not {} connection || !_vm.IsClosed(connection));
+        bool canEdit=writable && !Results.IsReadOnly;
+        bool hasCells=HasTargetCells();
+        AddRowButton.IsEnabled=writable;
+        DeleteRowButton.IsEnabled=writable && (HasTargetCells() || Results.SelectedItem is not null);
+        NullCellButton.IsEnabled=canEdit && hasCells;
+        SetCellValueButton.IsEnabled=canEdit && hasCells;
+        FillDownButton.IsEnabled=canEdit && hasCells;
+        CommitEditsButton.IsEnabled=writable;
+        RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
+        UpdateEditStatus();
+    }
+
+    private void UpdateEditStatus()
+    {
+        if(EditStatus is null)return;
+        var session=_vm.Tab?.Edits;
+        if(_vm.Tab?.Connection is {} closed && _vm.IsClosed(closed))
+        {
+            EditStatus.Text="连接已关闭 · 本地改动已保留，重新连接后可继续";
+            return;
+        }
+        if(session is null)
+        {
+            EditStatus.Text="只读 · 从对象树打开有主键的关系表可编辑";
+            return;
+        }
+        if(session.CommitUncertain)
+        {
+            EditStatus.Text="提交结果未知 · 请核对数据库后重新加载";
+            return;
+        }
+        var parts=new List<string>{$"待提交 {session.PendingCount} 行"};
+        if(_cellSelectionMode && _cellSelection.Count>0)
+        {
+            int rows=_cellSelection.Select(c=>c.Row).Distinct().Count();
+            int columns=_cellSelection.Select(c=>c.Column).Distinct().Count();
+            parts.Add(columns==1?$"已选 {_cellSelection.Count} 格":$"已选 {_cellSelection.Count} 格（{columns} 列 × {rows} 行）");
+        }
+        if(TryGetActiveCell(out _,out var column))
+        {
+            if(!session.CanEditColumn(column.ColumnIndex) && session.ColumnReadOnlyReason(column.ColumnIndex) is {} reason)parts.Add($"当前列只读：{reason}");
+            else parts.Add("双击或键入编辑");
+        }
+        else parts.Add("双击单元格编辑");
+        EditStatus.Text=string.Join(" · ",parts);
+    }
+}

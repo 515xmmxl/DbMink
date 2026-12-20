@@ -98,9 +98,8 @@ public sealed partial class MainWindow
         FormatSqlButton.IsEnabled=hasTab&&!_vm.Busy;SaveScriptButton.IsEnabled=hasTab&&!_vm.Busy;ExportResultButton.IsEnabled=hasTab&&!_vm.Busy;
         EditorToggleButton.IsEnabled=hasTab;
         UpdatePageActions();
-        AddRowButton.IsEnabled=writable;DeleteRowButton.IsEnabled=writable;NullCellButton.IsEnabled=writable;
-        CommitEditsButton.IsEnabled=writable;RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
-        EditStatus.Text=_vm.Tab?.Connection is {} closed&&_vm.IsClosed(closed)?"连接已关闭 · 本地改动已保留，重新连接后可继续":session is null ? "只读 · 从对象树打开有主键的关系表可编辑" : session.CommitUncertain ? "提交结果未知 · 请核对数据库后重新加载" : $"待提交 {session.PendingCount} 行 · 双击单元格编辑";
+        UpdateSelectionActionStates();
+        UpdateCellMenuState();
     }
     private bool FlushGridEdits()
     {
@@ -129,12 +128,7 @@ public sealed partial class MainWindow
         var selected=SelectedRows();
         if(selected.Length==0 || !await Confirm($"将选中的 {selected.Length} 行标记为删除？点击“提交变更”后才会修改数据库。","标记删除"))return;
         if(!ReferenceEquals(session,_vm.Tab?.Edits) || _vm.Busy || Results.IsReadOnly)return;
-        try{session.DeleteRows(selected.Select(row=>row.Row).ToArray());}catch(Exception ex){_vm.Log("无法删除行："+ex.Message);}
-    }
-    private void SetCellNull(object? sender,RoutedEventArgs e)
-    {
-        if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.SelectedItem is not ResultRow selected || Results.CurrentColumn is not {} column)return;
-        try{session.SetNull(selected.Row,Results.Columns.IndexOf(column));}catch(Exception ex){_vm.Log(ex.Message);}
+        try{session.DeleteRows(selected.Select(row=>row.Row).ToArray());ResetCellSelection();UpdateSelectionUi();}catch(Exception ex){_vm.Log("无法删除行："+ex.Message);}
     }
     private async void CommitDataEdits(object? sender,RoutedEventArgs e)
     {
@@ -154,6 +148,6 @@ public sealed partial class MainWindow
             }
             return;
         }
-        Results.CancelEdit();_vm.RevertEdits();UpdateEditControls();
+        Results.CancelEdit();ResetCellSelection();_vm.RevertEdits();UpdateEditControls();UpdateSelectionUi();
     }
 }

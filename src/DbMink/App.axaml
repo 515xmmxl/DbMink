@@ -97,6 +97,7 @@
           <SolidColorBrush x:Key="ChipBackground">#EFF2F7</SolidColorBrush>
           <SolidColorBrush x:Key="SelectionBackground">#D8E6FB</SolidColorBrush>
           <SolidColorBrush x:Key="SelectionText">#15233A</SolidColorBrush>
+          <SolidColorBrush x:Key="CellSelectionBackground">#C9DDF9</SolidColorBrush>
           <SolidColorBrush x:Key="DangerBrush">#D94848</SolidColorBrush>
           <SolidColorBrush x:Key="StatusBackground">#F8F9FC</SolidColorBrush>
           <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#FFFFFF</SolidColorBrush>
@@ -162,6 +163,7 @@
           <SolidColorBrush x:Key="ChipBackground">#2B3037</SolidColorBrush>
           <SolidColorBrush x:Key="SelectionBackground">#2E3B52</SolidColorBrush>
           <SolidColorBrush x:Key="SelectionText">#F2F6FC</SolidColorBrush>
+          <SolidColorBrush x:Key="CellSelectionBackground">#3A5578</SolidColorBrush>
           <SolidColorBrush x:Key="DangerBrush">#FF6B6B</SolidColorBrush>
           <SolidColorBrush x:Key="StatusBackground">#1C1F23</SolidColorBrush>
           <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#25282D</SolidColorBrush>

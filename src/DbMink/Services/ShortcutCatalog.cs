@@ -58,6 +58,11 @@ public static class ShortcutCatalog
         new("data.setNull","数据表","设为 NULL","Ctrl+D0","Meta+D0",ShortcutScope.Grid),
         new("data.commit","数据表","提交变更","Ctrl+Enter","Meta+Enter",ShortcutScope.Grid),
         new("data.revert","数据表","撤销变更","Ctrl+Shift+Z","Meta+Shift+Z",ShortcutScope.Grid),
+        new("data.editCell","数据表","编辑单元格","F2","F2",ShortcutScope.Grid),
+        new("data.setValue","数据表","设置选中单元格的值",null,null,ShortcutScope.Grid),
+        new("data.fillDown","数据表","向下填充",null,null,ShortcutScope.Grid),
+        new("data.copySelection","数据表","复制选区",null,null,ShortcutScope.Grid),
+        new("data.paste","数据表","粘贴至单元格",null,null,ShortcutScope.Grid),
 
         new("table.design","工具","设计当前表",null,null),
         new("help.manual","帮助","使用手册",null,null),

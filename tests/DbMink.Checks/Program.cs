@@ -340,6 +340,7 @@ Check((int)displayedRows[0].Row[0]==2,"column-header sorting reorders displayed 
 BrowseChecks.RunUi(window,mainVm,Check);
 SavedQueryChecks.RunUi(window,mainVm,Check);
 LargeFieldChecks.RunUi(window,mainVm,retainedTab,Check);
+GridEditChecks.RunUi(window,mainVm,retainedTab,Check);
 var previewPath=Environment.GetEnvironmentVariable("DBMINK_PREVIEW");
 if(!string.IsNullOrEmpty(previewPath)) {
     using var frame=window.CaptureRenderedFrame();

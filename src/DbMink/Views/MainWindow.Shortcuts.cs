@@ -162,6 +162,11 @@ public sealed partial class MainWindow
             case "data.setNull":SetCellNull(this,args);break;
             case "data.commit":CommitDataEdits(this,args);break;
             case "data.revert":RevertDataEdits(this,args);break;
+            case "data.editCell":EditCurrentCell(this,args);break;
+            case "data.setValue":SetCellValue(this,args);break;
+            case "data.fillDown":FillDown(this,args);break;
+            case "data.copySelection":CopySelection(this,args);break;
+            case "data.paste":PasteSelection(this,args);break;
             case "tools.chart":OpenChart(this,args);break;
             case "tools.database":OpenDatabaseTools(this,args);break;
             case "table.design":DesignCurrentTable(this,args);break;

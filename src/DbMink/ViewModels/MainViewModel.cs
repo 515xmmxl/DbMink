@@ -246,7 +246,7 @@ public sealed partial class MainViewModel : Observable
     private async Task PrepareEditsAsync(IDbProvider provider,QueryTab tab,QueryResult result,IReadOnlyList<ColumnInfo>? columns,CancellationToken ct)
     {
         if(provider is not IEditableDbProvider || tab.Table is not {Kind:"表"} table)return;
-        try{tab.Edits=new TableEditSession(result,columns??await provider.ColumnsAsync(table,ct));}
+        try{tab.Edits=new TableEditSession(result,columns??await provider.ColumnsAsync(table,ct),tab.Connection?.Kind??DatabaseKind.MySQL);}
         catch(OperationCanceledException){throw;}
         catch(Exception ex){Log("结果保持只读："+ex.Message);}
     }

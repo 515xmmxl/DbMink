@@ -31,6 +31,13 @@
    <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
    <Setter Property="FontStyle" Value="Italic"/>
   </Style>
+  <Style Selector="#Results DataGridCell.cell-selected">
+   <Setter Property="Background" Value="{DynamicResource CellSelectionBackground}"/>
+  </Style>
+  <Style Selector="#Results DataGridCell.cell-active">
+   <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+  </Style>
   <Style Selector="Border.titleBar">
    <Setter Property="Background" Value="{DynamicResource PanelBackground}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/>
@@ -620,7 +627,9 @@
      <WrapPanel x:Name="EditToolbar" Grid.Row="1" Margin="6,4">
       <Button x:Name="AddRowButton" Classes="toolbar" Content="＋ 新增行" Click="AddDataRow" Margin="0,0,5,0" Padding="8,4"/>
       <Button x:Name="DeleteRowButton" Classes="toolbar" Content="删除选中行" Click="DeleteDataRow" Margin="0,0,5,0" Padding="8,4"/>
+      <Button x:Name="SetCellValueButton" Classes="toolbar" Content="设置值为…" Click="SetCellValue" Margin="0,0,5,0" Padding="8,4"/>
       <Button x:Name="NullCellButton" Classes="toolbar" Content="设为 NULL" Click="SetCellNull" Margin="0,0,5,0" Padding="8,4"/>
+      <Button x:Name="FillDownButton" Classes="toolbar" Content="向下填充" Click="FillDown" Margin="0,0,5,0" Padding="8,4"/>
       <Button x:Name="CommitEditsButton" Classes="primary" Content="提交变更" Click="CommitDataEdits" Margin="0,0,5,0" Padding="8,4"/>
       <Button x:Name="RevertEditsButton" Classes="toolbar" Content="撤销变更" Click="RevertDataEdits" Margin="0,0,8,0" Padding="8,4"/>
       <TextBlock x:Name="EditStatus" Text="只读结果" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="11"/>
@@ -630,6 +639,15 @@
       <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="All" SelectionMode="Extended" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="30" RowHeight="27">
        <DataGrid.ContextMenu>
         <ContextMenu>
+         <MenuItem x:Name="EditCellMenu" Header="编辑单元格" Click="EditCurrentCell"/>
+         <MenuItem x:Name="SetCellValueMenu" Header="设置值为…" Click="SetCellValue"/>
+         <MenuItem x:Name="NullCellMenu" Header="设为 NULL" Click="SetCellNull"/>
+         <MenuItem x:Name="FillDownMenu" Header="向下填充" Click="FillDown"/>
+         <MenuItem x:Name="SelectColumnMenu" Header="选择整列（当前页）" Click="SelectCurrentColumn"/>
+         <Separator/>
+         <MenuItem x:Name="CopySelectionMenu" Header="复制选区" Click="CopySelection"/>
+         <MenuItem x:Name="PasteSelectionMenu" Header="粘贴" Click="PasteSelection"/>
+         <Separator/>
          <MenuItem Header="复制单元格" Click="CopyCell"/>
          <MenuItem Header="复制选中行" Click="CopyRow"/>
          <MenuItem Header="复制选中行（含列名）" Click="CopyWithHeaders"/>

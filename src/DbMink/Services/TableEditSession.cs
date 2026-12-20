@@ -3,6 +3,9 @@ using DbMink.Models;
 
 namespace DbMink.Services;
 
+public sealed record CellEditInput(DataRow Row,int Column,object? Value);
+public sealed record EditBatchResult(int Applied,int SkippedReadOnly,int SkippedNotNull=0);
+
 // One session per table tab. DataRow state belongs to the session, never to a sorted row index.
 public sealed class TableEditSession
 {
@@ -11,6 +14,7 @@ public sealed class TableEditSession
     private readonly HashSet<(DataRow Row,int Column)> _explicitNulls = [];
     public DataTable Data { get; }
     public IReadOnlyList<ColumnInfo> Columns { get; }
+    public DatabaseKind Kind { get; }
     public bool CommitUncertain { get; set; }
     public event Action? Changed;
     private readonly bool[] _editable;
@@ -29,12 +33,12 @@ public sealed class TableEditSession
             return count;
         }
     }
-    public TableEditSession(QueryResult result,IReadOnlyList<ColumnInfo> columns)
+    public TableEditSession(QueryResult result,IReadOnlyList<ColumnInfo> columns,DatabaseKind kind=DatabaseKind.MySQL)
     {
         if(!columns.Any(c=>c.PrimaryKey))throw new InvalidOperationException("该表没有主键，结果保持只读。");
         if(result.Columns.Count!=columns.Count || result.Columns.Distinct(StringComparer.Ordinal).Count()!=result.Columns.Count || !result.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(columns.Select(c=>c.Name)))
             throw new InvalidOperationException("查询列与表结构不一致，结果保持只读。");
-        _original=result;Columns=result.Columns.Select(n=>columns.Single(c=>c.Name==n)).ToArray();
+        _original=result;Columns=result.Columns.Select(n=>columns.Single(c=>c.Name==n)).ToArray();Kind=kind;
         Data=ResultTable.Create(result);
         _editable=Enumerable.Range(0,Columns.Count).Select(i=>!Columns[i].IsGenerated &&
             !(result.Types is {} types && i<types.Count && types[i].IsArray) &&
@@ -46,6 +50,103 @@ public sealed class TableEditSession
     }
     private static object? CloneValue(object? value)=>value is byte[] b ? b.ToArray() : value;
     public bool CanEditColumn(int index)=>_editable[index];
+    public string? ColumnReadOnlyReason(int index)
+    {
+        if(index<0||index>=Columns.Count)return "字段不存在。";
+        if(_editable[index])return null;
+        var column=Columns[index];
+        if(column.IsGenerated)return column.IsIdentity?"自增字段只读":"自动生成字段只读";
+        if(_original.PreviewColumns?.Contains(index)==true)return "大字段预览列只读";
+        if(_original.Types is {} types && index<types.Count && types[index].IsArray)return "数组字段只读";
+        if(_original.Rows.Any(row=>row[index] is Array))return "二进制或数组字段只读";
+        return "当前字段只读";
+    }
+    private void EnsureRowEditable(DataRow row)
+    {
+        if(!ReferenceEquals(row.Table,Data)||row.RowState is DataRowState.Deleted or DataRowState.Detached)
+            throw new InvalidOperationException("选中的行已变化，请重新选择。");
+    }
+    private object? ConvertRawValue(int column,object? raw)
+    {
+        if(raw is DBNull)raw=null;
+        if(raw is null){
+            if(!Columns[column].Nullable)throw new FormatException($"字段 {Columns[column].Name} 不允许 NULL。");
+            return null;
+        }
+        return DataValues.ForColumn(raw,Columns[column],Kind);
+    }
+    private void ApplyPlanned(IReadOnlyList<(DataRow Row,int Column,object? Value)> planned)
+    {
+        if(planned.Count==0)return;
+        _batching=true;
+        Data.BeginLoadData();
+        try{
+            foreach(var (row,column,value) in planned){
+                if(value is null){_explicitNulls.Add((row,column));row[column]=DBNull.Value;}
+                else{_explicitNulls.Remove((row,column));row[column]=value;}
+            }
+        }finally{_batching=false;Data.EndLoadData();NotifyChange();}
+    }
+    public EditBatchResult SetValues(IReadOnlyList<CellEditInput> cells)
+    {
+        EnsureWritable();
+        var planned=new List<(DataRow Row,int Column,object? Value)>();
+        var seen=new HashSet<(DataRow Row,int Column)>();
+        int skippedReadOnly=0;
+        foreach(var cell in cells){
+            EnsureRowEditable(cell.Row);
+            if(cell.Column<0||cell.Column>=Columns.Count)throw new ArgumentOutOfRangeException(nameof(cells));
+            if(!CanEditColumn(cell.Column)){skippedReadOnly++;continue;}
+            if(!seen.Add((cell.Row,cell.Column)))continue;
+            var value=ConvertRawValue(cell.Column,cell.Value);
+            planned.Add((cell.Row,cell.Column,value));
+        }
+        ApplyPlanned(planned);
+        return new(planned.Count,skippedReadOnly);
+    }
+    public EditBatchResult SetNullCells(IReadOnlyList<(DataRow Row,int Column)> cells)
+    {
+        EnsureWritable();
+        var planned=new List<(DataRow Row,int Column,object? Value)>();
+        var seen=new HashSet<(DataRow Row,int Column)>();
+        int skippedReadOnly=0,skippedNotNull=0;
+        foreach(var cell in cells){
+            EnsureRowEditable(cell.Row);
+            if(cell.Column<0||cell.Column>=Columns.Count)throw new ArgumentOutOfRangeException(nameof(cells));
+            if(!CanEditColumn(cell.Column)){skippedReadOnly++;continue;}
+            if(!Columns[cell.Column].Nullable){skippedNotNull++;continue;}
+            if(!seen.Add((cell.Row,cell.Column)))continue;
+            planned.Add((cell.Row,cell.Column,null));
+        }
+        ApplyPlanned(planned);
+        return new(planned.Count,skippedReadOnly,skippedNotNull);
+    }
+    public EditBatchResult FillDown(IReadOnlyList<(DataRow Row,int Column)> cells)
+    {
+        EnsureWritable();
+        var order=new List<int>();
+        var byColumn=new Dictionary<int,List<DataRow>>();
+        var seen=new HashSet<(DataRow Row,int Column)>();
+        int skippedReadOnly=0,skippedNotNull=0;
+        foreach(var cell in cells){
+            EnsureRowEditable(cell.Row);
+            if(cell.Column<0||cell.Column>=Columns.Count)throw new ArgumentOutOfRangeException(nameof(cells));
+            if(!CanEditColumn(cell.Column)){skippedReadOnly++;continue;}
+            if(!seen.Add((cell.Row,cell.Column)))continue;
+            if(!byColumn.TryGetValue(cell.Column,out var rows)){rows=[];byColumn[cell.Column]=rows;order.Add(cell.Column);}
+            rows.Add(cell.Row);
+        }
+        var planned=new List<(DataRow Row,int Column,object? Value)>();
+        foreach(var column in order){
+            var rows=byColumn[column];
+            if(rows.Count<2)continue;
+            var source=rows[0][column] is DBNull?null:rows[0][column];
+            if(source is null && !Columns[column].Nullable){skippedNotNull+=rows.Count-1;continue;}
+            for(int i=1;i<rows.Count;i++)planned.Add((rows[i],column,CloneValue(source)));
+        }
+        ApplyPlanned(planned);
+        return new(planned.Count,skippedReadOnly,skippedNotNull);
+    }
     public DataRow AddRow()
     {
         EnsureWritable();var row=Data.NewRow();Data.Rows.Add(row);return row;

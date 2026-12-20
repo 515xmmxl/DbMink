@@ -55,12 +55,13 @@ public sealed partial class MainWindow : Window
         Closed+=(_,_)=>{_databaseRequest?.Cancel();_catalogCancellation?.Cancel();_vm.CancelObjectPaging();};
         Results.RowEditEnded+=(_,_)=>UpdateEditControls();
         Results.LoadingRow+=(_,e)=>e.Row.Header=(_gridOwner is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0)+e.Row.Index+1;
-        Results.SelectionChanged+=(_,_)=>UpdateResultCount();
+        Results.SelectionChanged+=(_,_)=>ResultSelectionChanged();
         Results.Sorting+=SortResults;
         Results.AddHandler(ContextRequestedEvent,(sender,e)=>{
             _filterSource=e.TryGetPosition(Results,out _)?ItemAt<ResultRow>(e.Source):null;
         },RoutingStrategies.Tunnel,handledEventsToo:true);
         Results.AddHandler(PointerPressedEvent,ResultPointerPressed,RoutingStrategies.Tunnel,handledEventsToo:true);
+        InitializeCellEditing();
         UpdateEditControls();
         UpdateWorkspaceState();
         var expansion=TreeViewItem.IsExpandedProperty.Changed.AddClassHandler<TreeViewItem>(async(item,args)=>{
@@ -331,6 +332,7 @@ public sealed partial class MainWindow : Window
     {
         _filterSource=null;
         CaptureGridState();
+        ResetCellSelection();
         _shownResult=result;
         _gridOwner=_vm.Tab;
         SyncPageControls();
@@ -384,7 +386,8 @@ public sealed partial class MainWindow : Window
             _shownResult.Columns.Count==0?(_vm.LastScriptErrorLine is not null?"执行出错，请查看下方任务日志。":$"没有返回数据集 · 受影响 {Math.Max(0,_shownResult.Affected)} 行"):
             _gridOwner?.Filter.Length>0?"没有符合 WHERE 条件的记录。":"没有返回记录。";
         var suffix=_resultTruncated?"（已截断）":"";
-        if(Results.SelectedItems.Count>1)suffix+=$" · 已选 {Results.SelectedItems.Count}";
+        if(_cellSelectionMode && _cellSelection.Count>0)suffix+=$" · 已选 {_cellSelection.Count} 格";
+        else if(Results.SelectedItems.Count>1)suffix+=$" · 已选 {Results.SelectedItems.Count}";
         RowCount.Text=visible!=total||_resultFilter.Length>0?$"显示 {visible} / {total} 行{suffix}":$"{total} 行{suffix}";
     }
     private bool ApplyResultFilter(string filter)
@@ -394,7 +397,9 @@ public sealed partial class MainWindow : Window
             _resultData.DefaultView.RowFilter=filter;
             _resultFilter=filter;
             ClearResultSearchButton.IsVisible=filter.Length>0;
+            ResetCellSelection();
             UpdateResultCount();
+            UpdateSelectionActionStates();
             return true;
         }catch(Exception ex) when(ex is DataException or InvalidOperationException or FormatException or ArgumentException){
             _vm.Log("结果内筛选条件无效："+ex.Message,"Warn");
