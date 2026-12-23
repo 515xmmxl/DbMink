@@ -31,7 +31,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{group}\DbMink"; Filename: "{app}\DbMink.exe"
 Name: "{autodesktop}\DbMink"; Filename: "{app}\DbMink.exe"; Tasks: desktopicon
+[Languages]
+; Inno Setup 6.5~6.7 将简体中文放在 Languages\Unofficial 下，仅列中文可避免弹出语言选择框，安装与卸载默认均为中文
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\Unofficial\ChineseSimplified.isl"
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Run]
-Filename: "{app}\DbMink.exe"; Description: "Launch DbMink"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DbMink.exe"; Description: "{cm:LaunchProgram,DbMink}"; Flags: nowait postinstall skipifsilent

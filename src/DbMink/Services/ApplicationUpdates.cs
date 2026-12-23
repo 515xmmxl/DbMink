@@ -60,6 +60,8 @@ internal sealed class ApplicationUpdates : IDisposable
                 WinSetCanShutdown(_canShutdown);
                 WinSetShutdown(_shutdown);
                 WinSetAutomaticChecks(1);
+                // WinSparkle 已内嵌 zh_CN 语言资源，但只在系统界面语言为中文时自动启用；固定中文界面需在 init 前显式指定。
+                WinSetLang("zh_CN");
                 WinInit();
             }
             else { Error = "此平台暂不支持自动更新。"; return; }
@@ -100,6 +102,8 @@ internal sealed class ApplicationUpdates : IDisposable
     private static extern void WinSetShutdown(Shutdown callback);
     [DllImport("WinSparkle.dll", EntryPoint = "win_sparkle_set_automatic_check_for_updates", CallingConvention = CallingConvention.Cdecl)]
     private static extern void WinSetAutomaticChecks(int enabled);
+    [DllImport("WinSparkle.dll", EntryPoint = "win_sparkle_set_lang", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void WinSetLang([MarshalAs(UnmanagedType.LPUTF8Str)] string lang);
     [DllImport("WinSparkle.dll", EntryPoint = "win_sparkle_init", CallingConvention = CallingConvention.Cdecl)]
     private static extern void WinInit();
     [DllImport("WinSparkle.dll", EntryPoint = "win_sparkle_cleanup", CallingConvention = CallingConvention.Cdecl)]
