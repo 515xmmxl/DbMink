@@ -10,37 +10,22 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
     private readonly ConnectionProfile _profile;
     private readonly IDbProvider _names;
     private readonly SemaphoreSlim _gate=new(1,1);
-    private SshClient? _client;
-    private ForwardedPortLocal? _port;
-    private PrivateKeyFile? _key;
+    private SshTunnel? _tunnel;
     private IDbProvider? _inner;
     public SshDbProvider(ConnectionProfile profile){_profile=MainViewModel.CloneForDatabase(profile,null);_names=DbProviderFactory.CreateDirect(_profile);}
-    public static string Fingerprint(byte[] hostKey)=>"SHA256:"+Convert.ToBase64String(SHA256.HashData(hostKey)).TrimEnd('=');
+    public static string Fingerprint(byte[] hostKey)=>SshTunnel.Fingerprint(hostKey);
     private async Task<IDbProvider> Open(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try{
             if(_inner is not null)return _inner;
-            var options=_profile.Ssh;
-            if(string.IsNullOrWhiteSpace(options.Host)||string.IsNullOrWhiteSpace(options.Username))throw new InvalidOperationException("请填写 SSH 主机与用户名。");
-            AuthenticationMethod auth;
-            if(options.PrivateKeyPath.Length>0){_key=options.Passphrase.Length>0?new PrivateKeyFile(options.PrivateKeyPath,options.Passphrase):new PrivateKeyFile(options.PrivateKeyPath);auth=new PrivateKeyAuthenticationMethod(options.Username,_key);}
-            else auth=new PasswordAuthenticationMethod(options.Username,options.Password);
-            var info=new ConnectionInfo(options.Host,options.Port,options.Username,auth){Timeout=TimeSpan.FromSeconds(_profile.Timeout)};
-            _client=new SshClient(info);string? presented=null;
-            _client.HostKeyReceived+=(_,e)=>{presented=Fingerprint(e.HostKey);e.CanTrust=string.Equals(presented,options.HostKeyFingerprint.Trim(),StringComparison.Ordinal);};
-            try{await _client.ConnectAsync(ct);}
-            catch(Exception ex) when(presented is not null&&!string.Equals(presented,options.HostKeyFingerprint.Trim(),StringComparison.Ordinal)){
-                throw new InvalidOperationException($"SSH 主机密钥未验证。服务器提供的指纹为 {presented}。请通过可信渠道核对后填入连接设置。",ex);
-            }
-            _port=new ForwardedPortLocal("127.0.0.1",0,_profile.Host,(uint)_profile.Port);_client.AddForwardedPort(_port);
-            await Task.Run(()=>_port.Start(),ct);ct.ThrowIfCancellationRequested();
-            var local=MainViewModel.CloneForDatabase(_profile,null);local.Host="127.0.0.1";local.Port=checked((int)_port.BoundPort);local.Ssh.Enabled=false;local.UsePooling=false;local.MinimumPoolSize=0;
+            _tunnel=await SshTunnel.OpenAsync(_profile,ct);
+            var local=MainViewModel.CloneForDatabase(_profile,null);local.Host=_tunnel.LocalHost;local.Port=_tunnel.LocalPort;local.Ssh.Enabled=false;local.UsePooling=false;local.MinimumPoolSize=0;
             _inner=DbProviderFactory.CreateDirect(local);return _inner;
         }catch{Cleanup();throw;}
         finally{_gate.Release();}
     }
-    private void Cleanup(){_port?.Dispose();_port=null;_client?.Dispose();_client=null;_key?.Dispose();_key=null;}
+    private void Cleanup(){if(_tunnel is not null){_tunnel.DisposeAsync().AsTask().GetAwaiter().GetResult();_tunnel=null;}}
     public async Task TestAsync(CancellationToken ct)=>await(await Open(ct)).TestAsync(ct);
     public async Task<IReadOnlyList<string>> DatabasesAsync(CancellationToken ct)=>await(await Open(ct)).DatabasesAsync(ct);
     public async Task<IReadOnlyList<DbObject>> ObjectsAsync(string database,CancellationToken ct)=>await(await Open(ct)).ObjectsAsync(database,ct);

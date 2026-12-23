@@ -17,10 +17,13 @@ if(args.Contains("--mysql-live")){Environment.ExitCode=await MySqlLiveChecks.Run
 if(args.Contains("--pgsql-live")){Environment.ExitCode=await PostgreSqlLiveChecks.Run();return;}
 if(args.Contains("--tdengine-live")){Environment.ExitCode=await TDengineLiveChecks.Run();return;}
 if(args.Contains("--catalog-live")){Environment.ExitCode=await CatalogLiveChecks.Run();return;}
+if(args.Contains("--redis-live")){Environment.ExitCode=await RedisLiveChecks.Run();return;}
 if(args.Contains("--sqlserver-live")){Environment.ExitCode=await SqlServerLiveChecks.Run();return;}
 
 var count=0;
 void Check(bool condition,string name){if(!condition)throw new Exception("FAILED: "+name);Console.WriteLine("PASS "+name);count++;}
+RedisChecks.RunStage1Pure(Check);
+RedisDriverChecks.Run(Check);
 void Press(TopLevel target,Key key,RawInputModifiers modifiers)=>target.KeyPress(key,modifiers,PhysicalKey.None,null);
 var appAssembly=typeof(DbMink.App).Assembly;
 var channel=appAssembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute),false).Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a=>a.Key=="BuildChannel").Value;
@@ -37,6 +40,7 @@ Check(completionContext.Prefix=="na"&&completionContext.Qualifier=="u"&&SqlRefer
 Check(SqlCompletionContext.Read("SELECT 1; SELECT * FROM pub.us",30) is {TablePosition:true,Qualifier:"pub",Prefix:"us"},"completion recognizes qualified table position");
 Check(SqlCompletionContext.Read("SELECT ';'; SELECT na",21)!.Statement.Trim()=="SELECT na","completion isolates statement without splitting literal semicolons");
 Check(SqlCompletionContext.Keywords(DatabaseKind.PostgreSQL).Contains("ILIKE")&&!SqlCompletionContext.Keywords(DatabaseKind.MySQL).Contains("ILIKE"),"completion keywords follow selected dialect");
+RedisExtraChecks.RunPureExtraAsync(Check).GetAwaiter().GetResult();
 var folder=Path.Combine(Path.GetTempPath(),"DbMink-checks-"+Guid.NewGuid().ToString("N"));
 var store=new WorkspaceStore(folder);
 var secret="sensitive-password-中文-🚀";
@@ -54,7 +58,7 @@ var bytes=Convert.FromBase64String(records[0].Password);bytes[^1]^=1;records[0].
 await File.WriteAllTextAsync(Path.Combine(folder,"connections.json"),JsonSerializer.Serialize(records));
 bool rejected=false;try{await store.LoadConnectionsAsync();}catch(CryptographicException){rejected=true;}
 Check(rejected,"tampered ciphertext is rejected");
-foreach(var kind in Enum.GetValues<DatabaseKind>()){
+foreach(var kind in DatabaseKindExtensions.SqlKinds){
     await using var provider=DbProviderFactory.Create(new ConnectionProfile{Kind=kind});
     var table=new DbObject("inventory","public","order details","表");
     var sql=provider.PageSql(table,"price > 10",2,50);
@@ -303,6 +307,12 @@ var structureCol = new ColumnInfo("id","bigint",false,true,"","主键标识",IsI
 var describeAttr = (string)typeof(MainWindow).GetMethod("DescribeColumnAttributes",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!.Invoke(null,[structureCol])!;
 Check(describeAttr=="自增" && !describeAttr.Contains("True"),"table structure column attributes use concise Chinese labels instead of raw booleans");
 CompletionChecks.Run(window,mainVm,Check);
+RedisChecks.RunStage1Ui(window,Check);
+RedisBrowserChecks.RunVm(Check);
+RedisUiChecks.RunUi(window,Check);
+RedisConsoleChecks.RunVmConsole(Check);
+RedisConsoleChecks.RunUiConsole(window,Check);
+RedisExtraChecks.RunUiExtra(window,Check);
 DatabaseFeatureChecks.RunUi(window,Check);
 DesignerChecks.Run(window,Check);
 var uiResult=new QueryResult(["id","description","quantity","happened"],[new object?[]{1,"Editable row",10,new DateTime(2026,10,18,12,0,0)},new object?[]{2,"Zebra row",20,new DateTime(2026,10,19,8,30,0)}],0,false,[typeof(int),typeof(string),typeof(int),typeof(DateTime)]);

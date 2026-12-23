@@ -82,6 +82,9 @@
    <Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
   <Style Selector="Button.tool:pointerover TextBlock"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Style>
+  <Style Selector="TextBlock.consoleResult.error"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/></Style>
+  <Style Selector="WrapPanel.redisBar Button"><Setter Property="Margin" Value="0,0,6,4"/></Style>
+  <Style Selector="WrapPanel.redisBar TextBox"><Setter Property="Margin" Value="0,0,6,4"/></Style>
   <Style Selector="Button.toolbar.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
   <Style Selector="Border.toolSeparator">
    <Setter Property="Width" Value="1"/>
@@ -858,6 +861,241 @@
         <edit:TextEditor x:Name="StructureDdlEditor" IsReadOnly="True" ShowLineNumbers="True" FontSize="13" Padding="12,8" WordWrap="False"/>
        </TabItem>
       </TabControl>
+     </Grid>
+    </Border>
+    <Border x:Name="RedisBrowserPanel" Grid.Row="2" Grid.RowSpan="3" IsVisible="False" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+     <Grid RowDefinitions="Auto,*">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,8,10,6">
+       <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Width="22" Height="22" CornerRadius="5" Background="#DC382D" VerticalAlignment="Center">
+         <TextBlock Text="R" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <TextBlock x:Name="RedisBrowserTitle" Text="Key 浏览" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+        <TextBlock x:Name="RedisBrowserSubtitle" Classes="hint" VerticalAlignment="Center"/>
+       </StackPanel>
+       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button x:Name="RedisNewKeyButton" Classes="toolbar" Content="新建 Key" Click="RedisNewKeyClick" ToolTip.Tip="在当前逻辑库新建 Key"/>
+        <Button x:Name="RedisRefreshKeysButton" Classes="toolbar" Content="刷新列表" Click="RedisRefreshKeysClick"/>
+        <Button x:Name="RedisBrowserConsoleButton" Classes="toolbar" Content="命令行" Click="RedisBrowserConsoleClick" ToolTip.Tip="打开当前逻辑库的命令行"/>
+       </StackPanel>
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="290,4,*" Margin="6,0,6,6">
+       <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="0,0,4,0">
+        <Grid ColumnDefinitions="*,Auto">
+         <TextBox x:Name="RedisKeyPatternBox" Watermark="匹配模式，如 user:*，回车搜索" KeyDown="RedisKeyPatternKeyDown"/>
+         <Button Grid.Column="1" x:Name="RedisKeySearchButton" Classes="toolbar" Content="搜索" Margin="4,0,0,0" Click="RedisKeySearchClick"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+         <ComboBox x:Name="RedisKeyTypeFilter" HorizontalAlignment="Stretch" SelectionChanged="RedisKeyTypeFilterChanged">
+          <ComboBoxItem Content="全部类型" IsSelected="True"/>
+          <ComboBoxItem Content="string"/>
+          <ComboBoxItem Content="hash"/>
+          <ComboBoxItem Content="list"/>
+          <ComboBoxItem Content="set"/>
+          <ComboBoxItem Content="zset"/>
+         </ComboBox>
+         <CheckBox Grid.Column="1" x:Name="RedisGroupCheck" Content="按 : 分组" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="True" Checked="RedisGroupCheckChanged" Unchecked="RedisGroupCheckChanged"/>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="RedisKeyCountText" Classes="hint" FontSize="11" Margin="2,4,2,2" TextTrimming="CharacterEllipsis"/>
+        <ListBox Grid.Row="3" x:Name="RedisKeyList" SelectionChanged="RedisKeyListSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+         <ListBox.ItemTemplate>
+          <DataTemplate>
+           <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+            <TextBlock x:Name="TypeBadgeText" Grid.Column="0" Text="{Binding TypeLabel}" FontSize="10" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,5,0" MinWidth="28"/>
+            <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="{Binding Indent}" ToolTip.Tip="{Binding Label}"/>
+           </Grid>
+          </DataTemplate>
+         </ListBox.ItemTemplate>
+         <ListBox.ContextMenu><ContextMenu/></ListBox.ContextMenu>
+        </ListBox>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+         <Button x:Name="RedisLoadMoreKeysButton" Classes="toolbar" Content="加载更多" Click="RedisLoadMoreKeysClick" HorizontalAlignment="Stretch"/>
+        </StackPanel>
+       </Grid>
+       <GridSplitter Grid.Column="1" Background="{DynamicResource WorkspaceBorder}" ResizeDirection="Columns"/>
+       <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,*" Margin="8,0,2,0">
+        <Border Background="{DynamicResource SubtleBackground}" CornerRadius="4" Padding="8,6">
+         <Grid RowDefinitions="Auto,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+           <TextBlock x:Name="RedisDetailTitle" Text="请选择 Key" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+           <Border Background="{DynamicResource AccentSoftBackground}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+            <TextBlock x:Name="RedisDetailType" Text="" FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+           </Border>
+           <TextBlock x:Name="RedisDetailLength" Text="" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+           <Button x:Name="RedisCopyKeyButton" Classes="icon" Content="复制名" FontSize="11" Padding="6,2" Click="RedisCopyKeyClick" ToolTip.Tip="复制完整 Key 名称"/>
+           <Button x:Name="RedisDetailConsoleButton" Classes="icon" Content="命令行查看" FontSize="11" Padding="6,2" Click="RedisDetailConsoleClick" ToolTip.Tip="在命令行中查看此 Key"/>
+           <Button x:Name="RedisRefreshDetailButton" Classes="icon" Content="刷新" FontSize="11" Padding="6,2" Click="RedisRefreshDetailClick" ToolTip.Tip="重新读取当前 Key"/>
+           <Button x:Name="RedisRenameDetailButton" Classes="icon" Content="重命名" FontSize="11" Padding="6,2" Click="RedisRenameKeyClick" ToolTip.Tip="重命名当前 Key"/>
+           <Button x:Name="RedisDeleteDetailButton" Classes="icon" Content="删除" FontSize="11" Padding="6,2" Foreground="{DynamicResource DangerBrush}" Click="RedisDeleteDetailClick" ToolTip.Tip="删除当前 Key"/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+           <TextBlock Text="有效期：" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+           <TextBlock x:Name="RedisTtlText" Text="—" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="11"/>
+           <TextBox x:Name="RedisTtlInput" Width="88" MinHeight="24" Padding="5,2" FontSize="11" Watermark="秒数" VerticalAlignment="Center"/>
+           <Button x:Name="RedisApplyTtlButton" Classes="toolbar" Content="应用 TTL" MinHeight="24" Padding="8,2" FontSize="11" Click="RedisApplyTtlClick"/>
+           <Button x:Name="RedisPersistTtlButton" Classes="toolbar" Content="设为永久" MinHeight="24" Padding="8,2" FontSize="11" Click="RedisPersistTtlClick"/>
+           <TextBlock x:Name="RedisImmediateHint" Text="所有修改立即写入 Redis，不支持批量撤销" Classes="hint" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+          </StackPanel>
+         </Grid>
+        </Border>
+        <TextBlock Grid.Row="1" x:Name="RedisDetailStatus" Classes="hint" FontSize="11" Margin="2,4,2,4" TextWrapping="Wrap"/>
+        <Grid Grid.Row="3" RowDefinitions="*">
+         <!-- String -->
+         <Grid x:Name="RedisStringPane" IsVisible="False" RowDefinitions="Auto,*">
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+           <TextBlock Text="值预览格式" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+           <ComboBox x:Name="RedisViewModeCombo" Width="150" SelectedIndex="0" SelectionChanged="RedisViewModeChanged">
+            <ComboBoxItem Content="文本"/>
+            <ComboBoxItem Content="JSON 美化预览"/>
+            <ComboBoxItem Content="HEX（只读）"/>
+           </ComboBox>
+           <TextBlock x:Name="RedisPreviewHint" Classes="hint" FontSize="11" VerticalAlignment="Center"/>
+           <Button x:Name="RedisSaveStringButton" Classes="primary" Content="保存此项（立即生效）" Click="RedisSaveStringClick" MinHeight="28"/>
+          </StackPanel>
+          <TextBox Grid.Row="1" x:Name="RedisStringEditor" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Code,Consolas,monospace" FontSize="13" TextChanged="RedisStringEditorTextChanged"/>
+         </Grid>
+         <!-- Hash -->
+         <Grid x:Name="RedisHashPane" IsVisible="False" RowDefinitions="*,Auto,Auto">
+          <DataGrid x:Name="RedisHashGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" HeadersVisibility="Column" RowHeight="27" ColumnHeaderHeight="28" SelectionChanged="RedisHashGridSelectionChanged">
+           <DataGrid.Columns>
+            <DataGridTextColumn Header="字段" Binding="{Binding Field}" Width="200"/>
+            <DataGridTextColumn Header="值" Binding="{Binding Value}" Width="*"/>
+           </DataGrid.Columns>
+          </DataGrid>
+          <WrapPanel Grid.Row="1" Classes="redisBar" Margin="0,6">
+           <TextBox x:Name="RedisHashFilterBox" Width="180" Watermark="字段名过滤（回车）" KeyDown="RedisHashFilterKeyDown"/>
+           <Button x:Name="RedisHashFilterButton" Classes="toolbar" Content="过滤" Click="RedisHashFilterClick"/>
+           <TextBox x:Name="RedisHashFieldBox" Width="130" Watermark="字段名"/>
+           <TextBox x:Name="RedisHashValueBox" Width="220" Watermark="字段值"/>
+           <Button x:Name="RedisHashNewButton" Classes="toolbar" Content="新增字段" Click="RedisHashNewClick"/>
+           <Button x:Name="RedisHashSaveButton" Classes="primary" Content="保存字段" Click="RedisHashSaveClick"/>
+           <Button x:Name="RedisHashDeleteButton" Classes="toolbar" Content="删除字段" Click="RedisHashDeleteClick"/>
+          </WrapPanel>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+           <Button x:Name="RedisHashPrevButton" Classes="toolbar" Content="上一页" Click="RedisHashPrevClick"/>
+           <Button x:Name="RedisHashNextButton" Classes="toolbar" Content="下一页" Click="RedisHashNextClick"/>
+           <TextBlock x:Name="RedisHashPageLabel" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+          </StackPanel>
+         </Grid>
+         <!-- List -->
+         <Grid x:Name="RedisListPane" IsVisible="False" RowDefinitions="*,Auto,Auto">
+          <DataGrid x:Name="RedisListGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" HeadersVisibility="Column" RowHeight="27" ColumnHeaderHeight="28" SelectionChanged="RedisListGridSelectionChanged">
+           <DataGrid.Columns>
+            <DataGridTextColumn Header="下标" Binding="{Binding Index}" Width="100"/>
+            <DataGridTextColumn Header="值" Binding="{Binding Value}" Width="*"/>
+           </DataGrid.Columns>
+          </DataGrid>
+          <WrapPanel Grid.Row="1" Classes="redisBar" Margin="0,6">
+           <TextBox x:Name="RedisListIndexBox" Width="90" Watermark="下标" Margin="0,0,6,0"/>
+           <TextBox x:Name="RedisListValueBox" Width="230" Watermark="元素值" Margin="0,0,6,0"/>
+           <Button x:Name="RedisListSaveButton" Classes="primary" Content="保存该下标" Click="RedisListSaveClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisListInsertButton" Classes="toolbar" Content="插入到下标" Click="RedisListInsertClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisListAppendButton" Classes="toolbar" Content="尾部追加" Click="RedisListAppendClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisListDeleteButton" Classes="toolbar" Content="删除元素" Click="RedisListDeleteClick"/>
+          </WrapPanel>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+           <Button x:Name="RedisListPrevButton" Classes="toolbar" Content="上一页" Click="RedisListPrevClick"/>
+           <Button x:Name="RedisListNextButton" Classes="toolbar" Content="下一页" Click="RedisListNextClick"/>
+           <TextBlock x:Name="RedisListPageLabel" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+          </StackPanel>
+         </Grid>
+         <!-- Set -->
+         <Grid x:Name="RedisSetPane" IsVisible="False" RowDefinitions="*,Auto">
+          <ListBox x:Name="RedisSetList" SelectionChanged="RedisSetListSelectionChanged"><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Member}" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate></ListBox>
+          <WrapPanel Grid.Row="1" Classes="redisBar" Margin="0,6">
+           <TextBox x:Name="RedisSetMemberBox" Width="240" Watermark="成员值（支持文本）" Margin="0,0,6,0"/>
+           <Button x:Name="RedisSetAddButton" Classes="primary" Content="添加成员" Click="RedisSetAddClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisSetDeleteButton" Classes="toolbar" Content="删除选中成员" Click="RedisSetDeleteClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisSetMoreButton" Classes="toolbar" Content="加载更多" Click="RedisSetMoreClick"/>
+          </WrapPanel>
+         </Grid>
+         <!-- ZSet -->
+         <Grid x:Name="RedisZSetPane" IsVisible="False" RowDefinitions="*,Auto,Auto">
+          <DataGrid x:Name="RedisZSetGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" HeadersVisibility="Column" RowHeight="27" ColumnHeaderHeight="28" SelectionChanged="RedisZSetGridSelectionChanged">
+           <DataGrid.Columns>
+            <DataGridTextColumn Header="成员" Binding="{Binding Member}" Width="*"/>
+            <DataGridTextColumn Header="分数" Binding="{Binding Score}" Width="140"/>
+           </DataGrid.Columns>
+          </DataGrid>
+          <WrapPanel Grid.Row="1" Classes="redisBar" Margin="0,6">
+           <TextBox x:Name="RedisZMemberBox" Width="170" Watermark="成员" Margin="0,0,6,0"/>
+           <TextBox x:Name="RedisZScoreBox" Width="100" Watermark="分数" Margin="0,0,6,0"/>
+           <Button x:Name="RedisZAddButton" Classes="toolbar" Content="新增成员" Click="RedisZAddClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisZSaveButton" Classes="primary" Content="保存成员/分数" Click="RedisZSaveClick" Margin="0,0,6,0"/>
+           <Button x:Name="RedisZDeleteButton" Classes="toolbar" Content="删除成员" Click="RedisZDeleteClick"/>
+          </WrapPanel>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+           <Button x:Name="RedisZPrevButton" Classes="toolbar" Content="上一页" Click="RedisZPrevClick"/>
+           <Button x:Name="RedisZNextButton" Classes="toolbar" Content="下一页" Click="RedisZNextClick"/>
+           <TextBlock x:Name="RedisZPageLabel" Classes="hint" VerticalAlignment="Center" FontSize="11"/>
+          </StackPanel>
+         </Grid>
+         <!-- 不支持类型 -->
+         <Border x:Name="RedisUnsupportedPane" IsVisible="False" Background="{DynamicResource SubtleBackground}" CornerRadius="6" Padding="24" VerticalAlignment="Center">
+          <StackPanel Spacing="12" HorizontalAlignment="Center">
+           <TextBlock x:Name="RedisUnsupportedText" Text="该类型暂不支持可视化编辑" TextWrapping="Wrap" TextAlignment="Center" FontWeight="SemiBold"/>
+           <TextBlock Text="可切换到命令行标签执行 TYPE、GET 或对应模块命令查看。" Classes="hint" TextWrapping="Wrap" TextAlignment="Center"/>
+           <Button x:Name="RedisUnsupportedConsoleButton" Classes="primary" Content="在命令行中查看" Click="RedisDetailConsoleClick" HorizontalAlignment="Center"/>
+          </StackPanel>
+         </Border>
+        </Grid>
+       </Grid>
+      </Grid>
+     </Grid>
+    </Border>
+<Border x:Name="RedisConsolePanel" Grid.Row="2" Grid.RowSpan="3" IsVisible="False" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+     <Grid RowDefinitions="Auto,*,Auto">
+      <Border Background="{DynamicResource SubtleBackground}" BorderThickness="0,0,0,1" Padding="12,8">
+       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+        <TextBlock x:Name="RedisConsoleTitle" Text="命令行" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+        <Border Grid.Column="1" Background="{DynamicResource AccentSoftBackground}" CornerRadius="4" Padding="8,2" Margin="10,0" VerticalAlignment="Center">
+         <TextBlock x:Name="RedisConsoleDbText" Text="db0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+        </Border>
+        <TextBlock Grid.Column="2" x:Name="RedisConsoleSummary" Text="就绪" Classes="hint" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+         <Button x:Name="RedisConsoleClearButton" Classes="toolbar" Content="清空输出" Click="RedisConsoleClearClick"/>
+         <Button x:Name="RedisConsoleStopButton" Classes="toolbar" Content="停止" Click="RedisConsoleStopClick"/>
+         <Button x:Name="RedisConsoleRunButton" Classes="primary" Content="执行命令 (Ctrl+R)" Click="RedisConsoleRunClick"/>
+        </StackPanel>
+       </Grid>
+      </Border>
+      <ListBox Grid.Row="1" x:Name="RedisConsoleOutputList" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+       <ListBox.ItemTemplate>
+        <DataTemplate>
+         <Border BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,0,0,1" Padding="10,6" Background="{DynamicResource PanelBackground}">
+          <StackPanel Spacing="4">
+           <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding IndexText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" MinWidth="32"/>
+            <TextBlock Text="{Binding CommandText}" FontFamily="Consolas,Cascadia Code,monospace" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TimeText}" FontSize="10.5" Foreground="{DynamicResource MutedText}" Margin="6,0,0,0"/>
+           </StackPanel>
+           <TextBlock Text="{Binding ResultText}" Classes="consoleResult" Classes.error="{Binding IsError}" FontFamily="Consolas,Cascadia Code,monospace" FontSize="12" TextWrapping="Wrap" Margin="32,0,0,0"/>
+          </StackPanel>
+         </Border>
+        </DataTemplate>
+       </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Grid.Row="2" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,1,0,0" Padding="10,6">
+       <Grid RowDefinitions="Auto,Auto,*">
+        <Grid ColumnDefinitions="*,Auto">
+         <TextBlock Text="Enter 执行 · Shift+Enter 换行 · Tab 采纳补全 · ↑/↓ 浏览历史" Classes="hint" FontSize="10.5" VerticalAlignment="Center"/>
+         <TextBlock Grid.Column="1" x:Name="RedisConsoleHintText" Text="" Classes="hint" FontSize="10.5" VerticalAlignment="Center"/>
+        </Grid>
+        <ListBox Grid.Row="1" x:Name="RedisConsoleSuggestList" MaxHeight="120" IsVisible="False" Margin="0,4" SelectionChanged="RedisConsoleSuggestSelectionChanged">
+         <ListBox.ItemTemplate>
+          <DataTemplate>
+           <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding Command}" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" MinWidth="110"/>
+            <TextBlock Text="{Binding Usage}" Classes="hint" FontSize="11"/>
+           </StackPanel>
+          </DataTemplate>
+         </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBox Grid.Row="2" x:Name="RedisConsoleInput" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="150"
+         FontFamily="Consolas,Cascadia Code,monospace" FontSize="13" Watermark="输入 Redis 命令，如 HGETALL user:1"
+         TextChanged="RedisConsoleInputTextChanged"/>
+       </Grid>
+      </Border>
      </Grid>
     </Border>
     <Expander x:Name="TaskLogPanel" Grid.Row="5" Header="消息与任务日志" IsExpanded="False" MaxHeight="140" MinHeight="0" Padding="0" Margin="0">

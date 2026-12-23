@@ -73,8 +73,10 @@ public sealed partial class MainWindow
             App.UpdateMacCommand(id,enabled);
         }
         bool idle=!_vm.Busy;
-        bool connected=idle && _vm.Connection is {} c && !_vm.IsClosed(c);
-        bool page=idle && _vm.Tab is {IsCatalogTab:false,IsStructureTab:false};
+        bool sqlKind=_vm.Connection?.Kind != DatabaseKind.Redis;
+        bool connected=idle && sqlKind && _vm.Connection is {} c && !_vm.IsClosed(c);
+        bool page=idle && sqlKind && _vm.Tab is {IsCatalogTab:false,IsStructureTab:false,IsRedisBrowserTab:false,IsRedisConsoleTab:false};
+        FileNewQuery.Header=sqlKind?"新建查询":"新建命令行";
         bool script=page && SqlEditor.Document.TextLength>0;
         bool results=page && _vm.Tab?.Result is {Columns.Count:>0};
         var table=_vm.Tab?.IsCatalogTab==true?TableCatalogGrid.SelectedItem as DbObject:(_vm.Tab?.Table??_vm.Tab?.StructureObject);
@@ -83,7 +85,7 @@ public sealed partial class MainWindow
         Enable(FileSaveScript,"query.save",page);
         Enable(FileCloseQuery,"query.close",idle&&_vm.HasTab);
         Enable(FileOpenConnection,"connection.open",idle && _vm.Connection is {} profile && !_vm.IsOpen(profile));
-        Enable(FileCloseConnection,"connection.close",connected && _vm.IsOpen(_vm.Connection!));
+        Enable(FileCloseConnection,"connection.close",idle && _vm.Connection is {} pc && _vm.IsOpen(pc));
         Enable(FileEditConnection,"connection.edit",idle&&_vm.Connection!=null);
         Enable(FileCopyConnection,"connection.copy",idle&&_vm.Connection!=null);
         Enable(FileDeleteConnection,"connection.delete",idle&&_vm.Connection!=null);
@@ -100,10 +102,10 @@ public sealed partial class MainWindow
         RunSelectionMenuItem.IsEnabled=script&&connected&&SqlEditor.SelectionLength>0;
         RunCurrentMenuItem.IsEnabled=script&&connected;
         Enable(ToolsChart,"tools.chart",results);
-        Enable(ToolsDesign,"table.design",connected&&table is not null&&IsTableObject(table));
-        Enable(ToolsCreateTable,"table.create",connected&&!string.IsNullOrEmpty(_vm.CurrentProfile?.Database));
-        Enable(ToolsCreateDatabase,"database.create",connected);
-        Enable(ToolsDatabase,"tools.database",idle);
+        Enable(ToolsDesign,"table.design",connected&&sqlKind&&table is not null&&IsTableObject(table));
+        Enable(ToolsCreateTable,"table.create",connected&&sqlKind&&!string.IsNullOrEmpty(_vm.CurrentProfile?.Database));
+        Enable(ToolsCreateDatabase,"database.create",connected&&sqlKind);
+        Enable(ToolsDatabase,"tools.database",idle&&sqlKind);
         Enable(ViewNextTab,"tabs.next",idle&&_vm.Tabs.Count>1);
         Enable(ViewPreviousTab,"tabs.previous",idle&&_vm.Tabs.Count>1);
         Enable(ViewEditorMenuItem,"view.editor",page);

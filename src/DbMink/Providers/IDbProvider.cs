@@ -64,7 +64,13 @@ public static class ObjectPaging
 }
 public static class DbProviderFactory
 {
-    public static IDbProvider Create(ConnectionProfile profile) => profile.Ssh.Enabled?new SshDbProvider(profile):CreateDirect(profile);
-    internal static IDbProvider CreateDirect(ConnectionProfile profile)=>profile.Kind == DatabaseKind.TDengine
-        ? new TDengineProvider(profile) : new RelationalProvider(profile);
+    public static IDbProvider Create(ConnectionProfile profile)
+    {
+        if(profile.Kind==DatabaseKind.Redis)throw new NotSupportedException("Redis 使用键值会话接口，不走 SQL Provider。");
+        return profile.Ssh.Enabled?new SshDbProvider(profile):CreateDirect(profile);
+    }
+    internal static IDbProvider CreateDirect(ConnectionProfile profile)=>profile.Kind switch{
+        DatabaseKind.Redis=>throw new NotSupportedException("Redis 使用键值会话接口，不走 SQL Provider。"),
+        DatabaseKind.TDengine=>new TDengineProvider(profile),
+        _=>new RelationalProvider(profile)};
 }

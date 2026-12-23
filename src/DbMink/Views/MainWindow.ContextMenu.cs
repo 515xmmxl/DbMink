@@ -59,6 +59,7 @@ public sealed partial class MainWindow
             items.Add(item);
         }
         void AddDirect(string text,EventHandler<RoutedEventArgs> action,bool enabled=true){var item=new MenuItem{Header=text,IsEnabled=enabled};item.Click+=action;items.Add(item);}
+        if(node.Profile.Kind==DatabaseKind.Redis){BuildRedisTreeContextMenu(node);return;}
         void Separator()=>items.Add(new Separator());
         bool idle=!_vm.Busy,open=_vm.IsOpen(node.Profile);
         bool databaseReady=!string.IsNullOrWhiteSpace(node.Database??node.Profile.Database);

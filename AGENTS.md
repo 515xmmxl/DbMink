@@ -12,7 +12,7 @@ This file provides guidance to the AI agent when working with code in this repos
 - 完整构建 + 离线检查：`powershell -ExecutionPolicy Bypass -File build.ps1`（Release；加 `-Publish` 同时生成 win-x64 单文件）。脚本优先使用仓库 `.tools/dotnet/dotnet.exe`。
 - 检查程序是自定义控制台断言器，不是 xUnit，`dotnet test` 无效：`dotnet run --project tests/DbMink.Checks/DbMink.Checks.csproj`。默认离线运行，包含 Avalonia Headless UI 检查，使用测试替身，不依赖真实数据库。
 - 发布脚本单测：`python3 -m unittest discover -s scripts/release -p 'test_*.py'`（本机没有 `python3` 时用 `python`）。
-- 实库检查需显式传参并设置 `DBMINK_*` 环境变量：`--mysql-live`（可加 `--workbench-only`，需在隔离实例运行，会建删专用测试库）、`--pgsql-live`、`--sqlserver-live`、`--tdengine-live`、`--catalog-live`。
+- 实库检查需显式传参并设置 `DBMINK_*` 环境变量：`--mysql-live`（可加 `--workbench-only`，需在隔离实例运行，会建删专用测试库）、`--pgsql-live`、`--sqlserver-live`、`--tdengine-live`、`--catalog-live`、`--redis-live`（读 `DBMINK_REDIS_HOST/PORT/USERNAME/PASSWORD/DB/SSL`，仅清理自建前缀测试键）。
 
 ## 版本与发布
 

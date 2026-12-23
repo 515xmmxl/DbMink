@@ -8,7 +8,12 @@ namespace DbMink.ViewModels;
 public sealed partial class MainViewModel : Observable
 {
     private readonly Func<ConnectionProfile,IDbProvider> _createProvider;
-    public MainViewModel(Func<ConnectionProfile,IDbProvider>? providerFactory=null)=>_createProvider=providerFactory??DbProviderFactory.Create;
+    private IRedisSessionFactory _redisFactory;
+    public MainViewModel(Func<ConnectionProfile,IDbProvider>? providerFactory=null, IRedisSessionFactory? redisFactory=null)
+    {
+        _createProvider=providerFactory??DbProviderFactory.Create;
+        _redisFactory=redisFactory??new RedisSessionFactory();
+    }
     internal IDbProvider CreateProvider(ConnectionProfile profile)=>_createProvider(profile);
     public WorkspaceStore Store { get; } = new();
     public ObservableCollection<ConnectionProfile> Connections { get; } = [];
@@ -25,11 +30,16 @@ public sealed partial class MainViewModel : Observable
     public string ConnectionStatus=>Connection is null?"未选择连接":_disconnected.Contains(Connection.Id)?"已断开":_connected.Contains(Connection.Id)?"已连接（定时检测）":"尚未连接";
     private void Connected(ConnectionProfile profile,bool reopen=false){if(_disconnected.Contains(profile.Id)&&!reopen)return;_connected.Add(profile.Id);_disconnected.Remove(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile);}
     private void EnsureConnected(ConnectionProfile profile){if(_disconnected.Contains(profile.Id))throw new InvalidOperationException("该连接已断开，请先点击连接。");_usedProfiles[(profile.Id,profile.Database)]=CloneForDatabase(profile,null);}
-    public void Disconnect(){if(Connection is not {} profile)return;Cancel();CancelObjectPaging(profile.Id);_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);foreach(var p in _usedProfiles.Where(p=>p.Key.Item1==profile.Id).Select(p=>p.Value).Concat(Tabs.Where(t=>t.Connection?.Id==profile.Id).Select(t=>t.Connection!)).Append(profile).DistinctBy(p=>p.Database)){if(p.Kind!=DatabaseKind.TDengine)try{RelationalProvider.ClearPool(p);}catch(Exception ex){Log("连接池释放失败："+ex.Message,"Warn");}}Log("已断开 · 已关闭连接 "+profile.Name);}
-    public Task ConnectAsync()=>Guard(async ct=>{var profile=Connection??throw new InvalidOperationException("请选择连接。");await using var provider=_createProvider(profile);await provider.TestAsync(ct);Connected(profile,true);Log("连接成功 · "+profile.Name);});
+    public void Disconnect(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){DisconnectRedis(profile);return;}Cancel();CancelObjectPaging(profile.Id);_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);foreach(var p in _usedProfiles.Where(p=>p.Key.Item1==profile.Id).Select(p=>p.Value).Concat(Tabs.Where(t=>t.Connection?.Id==profile.Id).Select(t=>t.Connection!)).Append(profile).DistinctBy(p=>p.Database)){if(p.Kind!=DatabaseKind.TDengine)try{RelationalProvider.ClearPool(p);}catch(Exception ex){Log("连接池释放失败："+ex.Message,"Warn");}}Log("已断开 · 已关闭连接 "+profile.Name);}
+    public async Task ConnectAsync()
+    {
+        if(Connection?.Kind==DatabaseKind.Redis){await ConnectRedisAsync(Connection);return;}
+        await Guard(async ct=>{var profile=Connection??throw new InvalidOperationException("请选择连接。");await using var provider=_createProvider(profile);await provider.TestAsync(ct);Connected(profile,true);Log("连接成功 · "+profile.Name);});
+    }
     public async Task HeartbeatAsync()
     {
         if(Busy||Connection is not {} profile||!_connected.Contains(profile.Id))return;
+        if(profile.Kind==DatabaseKind.Redis){await RedisHeartbeatAsync(profile);return;}
         await Guard(async ct=>{try{using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(Math.Min(15,profile.Timeout)));await using var provider=_createProvider(profile);await provider.TestAsync(timeout.Token);}catch{_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);throw;}});
     }
     private QueryTab? _tab;
@@ -78,7 +88,10 @@ public sealed partial class MainViewModel : Observable
         Changed(nameof(HasNoConnections));
     }
 
-    public async Task ExpandAsync(ObjectNode node) => await Guard(async ct =>
+    public async Task ExpandAsync(ObjectNode node)
+    {
+        if(node.Profile.Kind==DatabaseKind.Redis){await ExpandRedisAsync(node);return;}
+        await Guard(async ct =>
     {
         EnsureConnected(node.Profile);
         if(Tab is null)Connection = node.Profile;
@@ -111,7 +124,8 @@ public sealed partial class MainViewModel : Observable
             }
             node.Loaded=true;if(node.IsDatabase){node.IsOpen=true;node.IsExpanded=true;}Connected(node.Profile); Log($"已加载 {node.Label}");
         } catch { node.Children.Clear(); throw; }
-    });
+        });
+    }
     public static ConnectionProfile CloneForDatabase(ConnectionProfile profile,string? database)
     {
         var clone = System.Text.Json.JsonSerializer.Deserialize<ConnectionProfile>(System.Text.Json.JsonSerializer.Serialize(profile))!;
@@ -283,6 +297,7 @@ public sealed partial class MainViewModel : Observable
     }
     public async Task SaveProfileAsync(ConnectionProfile profile,Guid? replace=null)
     {
+        if(replace is {} replacedId)_redisFactory.ReleaseConnection(replacedId);
         await Guard(async ct=> {
             var next=Connections.Where(p=>p.Id!=replace).Append(profile).ToList();
             await Store.SaveConnectionsAsync(next); Connections.Clear(); foreach(var p in next) Connections.Add(p);
@@ -290,6 +305,7 @@ public sealed partial class MainViewModel : Observable
         });
     }
     public async Task DeleteProfileAsync(ConnectionProfile profile) => await Guard(async ct=> {
+        _redisFactory.ReleaseConnection(profile.Id);
         var next=Connections.Where(p=>p.Id!=profile.Id).ToList(); await Store.SaveConnectionsAsync(next);
         var queries=SavedQueries.Where(q=>q.ConnectionId==profile.Id).ToArray();
         foreach(var query in queries)SavedQueries.Remove(query);

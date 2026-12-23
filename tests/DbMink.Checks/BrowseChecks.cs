@@ -26,7 +26,7 @@ internal static class BrowseChecks
         const string statement=@"SELECT 'it\'s; ok';";
         check(SqlTools.StatementAt(statement+" SELECT 2;",14,DatabaseKind.MySQL,out _,out _)==statement,
             "current statement ignores semicolons after escaped quotes");
-        foreach(var kind in Enum.GetValues<DatabaseKind>()){
+        foreach(var kind in DatabaseKindExtensions.SqlKinds){
             await using var provider=DbProviderFactory.Create(new(){Kind=kind,Database="shop"});
             FilterChecks.CheckDialect(provider,kind,check);
             var query=provider.BuildBrowse(Table,Columns,"tenant = 3",2,500,new("name",true),probeNext:true);

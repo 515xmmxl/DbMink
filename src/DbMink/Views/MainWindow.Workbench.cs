@@ -36,13 +36,14 @@ public sealed partial class MainWindow
     {
         bool catalog=_vm.Tab?.IsCatalogTab==true;
         bool structure=_vm.Tab?.IsStructureTab==true;
-        bool aux=catalog||structure;
+        bool redisSpecial=_vm.Tab is {IsRedisBrowserTab:true} or {IsRedisConsoleTab:true};
+        bool aux=catalog||structure||redisSpecial;
         bool table=_vm.Tab?.IsTableTab==true && !EditorPane.IsVisible && !aux;
         QueryActions.IsVisible=!aux && !table;
         TableActions.IsVisible=table;
         StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
-        ChartButton.IsEnabled=ExportResultButton.IsEnabled=!catalog && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
+        ChartButton.IsEnabled=ExportResultButton.IsEnabled=!aux && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
         ColumnSizeButton.IsEnabled=!_vm.Busy && Results.Columns.Count>0;
         UpdatePosition();
         UpdateMenuState();

@@ -1,6 +1,6 @@
 # DbMink
 
-基于 Avalonia UI、AvaloniaEdit 和 .NET 8 的跨平台数据库桌面工作台。按《多数据库桌面管理工具需求文档》实现，采用数据库管理工具通用的连接树、查询页与结果表格布局，专注于常用数据库与简单便捷的日常操作，支持 MySQL、PostgreSQL、SQL Server 和 TDengine 3.x。
+基于 Avalonia UI、AvaloniaEdit 和 .NET 8 的跨平台数据库桌面工作台。按《多数据库桌面管理工具需求文档》实现，采用数据库管理工具通用的连接树、查询页与结果表格布局，专注于常用数据库与简单便捷的日常操作，支持 MySQL、PostgreSQL、SQL Server、TDengine 3.x 和 Redis（五种基础类型浏览编辑、TTL 与独立命令行）。
 
 当前版本 **0.1.0**。各功能范围与实库验收状态见 [功能进度](docs/功能进度.md)，完整使用说明见 [用户手册](docs/用户手册.md)，分层与扩展入口见 [架构说明](docs/架构说明.md)。
 

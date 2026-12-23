@@ -9,7 +9,7 @@ public sealed partial class MainWindow
     private GridLength _expandedEditorHeight=new(2,GridUnitType.Star);
     private GridLength _expandedResultsHeight=new(3,GridUnitType.Star);
     private (bool Sidebar,bool Logs)? _focusLayout;
-    private bool ShouldShowEditor=>_focusLayout is null && _vm.Tab is {} tab && !tab.IsCatalogTab && !tab.IsStructureTab && (tab.EditorVisible??tab.IsQueryTab);
+    private bool ShouldShowEditor=>_focusLayout is null && _vm.Tab is {} tab && !tab.IsCatalogTab && !tab.IsStructureTab && !tab.IsRedisBrowserTab && !tab.IsRedisConsoleTab && (tab.EditorVisible??tab.IsQueryTab);
     private void SetSidebarVisible(bool visible)
     {
         if(!visible && SidebarPanel.IsVisible && WorkspaceGrid.ColumnDefinitions[0].ActualWidth>0)
@@ -39,16 +39,22 @@ public sealed partial class MainWindow
         bool hasTab=_vm.HasTab;
         bool catalog=_vm.Tab?.IsCatalogTab==true;
         bool structure=_vm.Tab?.IsStructureTab==true;
-        ConnectionBar.IsVisible=hasTab&&!catalog&&!structure;
+        bool redisBrowser=_vm.Tab?.IsRedisBrowserTab==true;
+        bool redisConsole=_vm.Tab?.IsRedisConsoleTab==true;
+        ConnectionBar.IsVisible=hasTab&&!catalog&&!structure&&!redisBrowser&&!redisConsole;
         QueryBar.IsVisible=hasTab;
-        ResultsPane.IsVisible=hasTab&&!catalog&&!structure;
+        ResultsPane.IsVisible=hasTab&&!catalog&&!structure&&!redisBrowser&&!redisConsole;
         TableCatalogPanel.IsVisible=catalog;
         TableStructurePanel.IsVisible=structure;
+        RedisBrowserPanel.IsVisible=redisBrowser;
+        RedisConsolePanel.IsVisible=redisConsole;
         StartPanel.IsVisible=!hasTab;
         TaskLogPanel.IsVisible=_focusLayout is null && (hasTab||TaskLogPanel.IsExpanded);
         SetEditorVisible(ShouldShowEditor,remember:false);
         if(catalog)ApplyCatalogTabToPanel(_vm.Tab!);
         if(structure)ApplyStructureTabToPanel(_vm.Tab!);
+        if(redisBrowser)ShowRedisBrowserTab(_vm.Tab!);
+        if(redisConsole)ShowRedisConsoleTab(_vm.Tab!);
         UpdatePageActions();
         UpdateEditControls();
     }

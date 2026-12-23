@@ -4,12 +4,13 @@ using System.Collections.ObjectModel;
 
 namespace DbMink.Models;
 
-public enum DatabaseKind { MySQL, PostgreSQL, SqlServer, TDengine }
+public enum DatabaseKind { MySQL, PostgreSQL, SqlServer, TDengine, Redis }
 public static class DatabaseKindExtensions
 {
-    public static string DisplayName(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"MySQL",DatabaseKind.PostgreSQL=>"PostgreSQL",DatabaseKind.SqlServer=>"SQL Server",_=>"TDengine"};
-    public static string BadgeLetter(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"M",DatabaseKind.PostgreSQL=>"P",DatabaseKind.SqlServer=>"S",_=>"T"};
-    public static string DefaultColor(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"#2A8F5F",DatabaseKind.PostgreSQL=>"#3E7FBF",DatabaseKind.SqlServer=>"#BF6618",_=>"#7C5CD6"};
+    public static string DisplayName(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"MySQL",DatabaseKind.PostgreSQL=>"PostgreSQL",DatabaseKind.SqlServer=>"SQL Server",DatabaseKind.TDengine=>"TDengine",DatabaseKind.Redis=>"Redis",_=>kind.ToString()};
+    public static string BadgeLetter(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"M",DatabaseKind.PostgreSQL=>"P",DatabaseKind.SqlServer=>"S",DatabaseKind.TDengine=>"T",DatabaseKind.Redis=>"R",_=>"?"};
+    public static string DefaultColor(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"#2A8F5F",DatabaseKind.PostgreSQL=>"#3E7FBF",DatabaseKind.SqlServer=>"#BF6618",DatabaseKind.TDengine=>"#7C5CD6",DatabaseKind.Redis=>"#DC382D",_=>"#7C5CD6"};
+    public static readonly DatabaseKind[] SqlKinds=[DatabaseKind.MySQL,DatabaseKind.PostgreSQL,DatabaseKind.SqlServer,DatabaseKind.TDengine];
 }
 public abstract class Observable : INotifyPropertyChanged
 {
@@ -68,21 +69,27 @@ public sealed class QueryTab : Observable
     public bool IsDirty => Sql != SavedSql;
     private string _title="查询";
     public string Title { get=>_title; set{if(Set(ref _title,value))Changed(nameof(DisplayTitle));} }
-    public string DisplayTitle=>Title+(IsDirty || Edits?.PendingCount>0 || Edits?.CommitUncertain==true?" •":"");
+    public string DisplayTitle=>Title+(IsDirty || IsAuxDirty || Edits?.PendingCount>0 || Edits?.CommitUncertain==true?" •":"");
     public string Sql { get => _sql; set {if(Set(ref _sql,value)){Changed(nameof(IsDirty));Changed(nameof(DisplayTitle));}} }
     public string? FilePath { get; set; }
     public Guid? SavedQueryId { get; set; }
     public bool? EditorVisible { get; set; }
     private ConnectionProfile? _connection;
     public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value))Changed(nameof(ContextLabel));} }
-    public string ContextLabel=>Connection is null?"尚未选择连接":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}";
+    public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}";
     private DbObject? _table;
     public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));}} }
     public bool IsCatalogTab { get; init; }
     public DbObject? StructureObject { get; init; }
     public bool IsStructureTab => StructureObject is not null;
-    public bool IsTableTab => Table is not null && !IsCatalogTab && !IsStructureTab;
-    public bool IsQueryTab => Table is null && !IsCatalogTab && !IsStructureTab;
+    public bool IsRedisBrowserTab { get; init; }
+    public bool IsRedisConsoleTab { get; init; }
+    private int _redisDbIndex;
+    public int RedisDbIndex { get => _redisDbIndex; set { if (Set(ref _redisDbIndex, value)) Changed(nameof(ContextLabel)); } }
+    private bool _isAuxDirty;
+    public bool IsAuxDirty { get => _isAuxDirty; set { if (Set(ref _isAuxDirty, value)) Changed(nameof(DisplayTitle)); } }
+    public bool IsTableTab => Table is not null && !IsCatalogTab && !IsStructureTab && !IsRedisBrowserTab && !IsRedisConsoleTab;
+    public bool IsQueryTab => Table is null && !IsCatalogTab && !IsStructureTab && !IsRedisBrowserTab && !IsRedisConsoleTab;
     public IReadOnlyList<ColumnInfo>? TableColumns { get; set; }
     public IReadOnlyList<int>? PreviewColumns { get; set; }
     public int Page { get; set; }
@@ -115,6 +122,7 @@ public sealed class QueryTab : Observable
     }
     public override string ToString() => Title;
 }
+public enum UnsavedDraftChoice { Cancel, Save, Discard }
 public enum ObjectNodeKind { Connection, Database, Category, Table, View, Object, Column, Hint, QueryFolder, SavedQuery }
 public sealed class ObjectNode : Observable
 {

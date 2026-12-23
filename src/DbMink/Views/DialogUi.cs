@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using DbMink.Models;
 using Avalonia.VisualTree;
 
 namespace DbMink.Views;
@@ -121,6 +122,19 @@ internal static class DialogUi
         window.Classes.Add("dialog");
         EnableEscapeToClose(window);
         return window;
+    }
+
+    public static async Task<UnsavedDraftChoice> ConfirmDraftAsync(Window owner,string itemName)
+    {
+        var dialog=Dialog("未保存的修改",480);
+        dialog.SizeToContent=SizeToContent.Height;
+        dialog.CanResize=false;
+        var body=new Border{Padding=new Thickness(24,20,24,12),Child=new TextBlock{Text=$"“{itemName}”有尚未保存的修改。切换前如何处理？",TextWrapping=TextWrapping.Wrap,LineHeight=20}};
+        var cancel=Secondary("取消",()=>dialog.Close(UnsavedDraftChoice.Cancel),88);
+        var discard=Danger("放弃修改",()=>dialog.Close(UnsavedDraftChoice.Discard));discard.MinWidth=96;
+        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);
+        dialog.Content=Shell("未保存的修改","修改会立即写入 Redis，关闭前请确认处理方式",body,Footer(null,cancel,discard,save));
+        return await dialog.ShowDialog<UnsavedDraftChoice>(owner);
     }
 
     public static async Task<bool> ConfirmAsync(Window owner,string message,string confirmText="确认",string title="确认操作")

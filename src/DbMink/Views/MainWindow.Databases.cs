@@ -16,10 +16,10 @@ public sealed partial class MainWindow
     {
         if(DatabasePicker is null)return;var p=_vm.Connection;
         ConnectionDot.Fill=Avalonia.Media.Brush.Parse(p is null?"#8C99AA":_vm.IsClosed(p)?"#D86B55":_vm.IsOpen(p)?"#24A36B":"#8C99AA");
-        DatabasePicker.IsEnabled=p is not null&&!_vm.IsClosed(p)&&!_vm.Busy;
+        DatabasePicker.IsEnabled=p is not null&&p.Kind!=DatabaseKind.Redis&&!_vm.IsClosed(p)&&!_vm.Busy;
         FileOpenConnection.IsEnabled=p is not null&&!_vm.IsOpen(p)&&!_vm.Busy;
         FileCloseConnection.IsEnabled=p is not null&&_vm.IsOpen(p);
-        ShowTablesButton.IsEnabled=p is not null&&!_vm.IsClosed(p)&&!_vm.Busy&&!string.IsNullOrWhiteSpace(_vm.CurrentProfile?.Database);
+        ShowTablesButton.IsEnabled=p is not null&&p.Kind!=DatabaseKind.Redis&&!_vm.IsClosed(p)&&!_vm.Busy&&!string.IsNullOrWhiteSpace(_vm.CurrentProfile?.Database);
         if(p is not null&&_vm.IsClosed(p)){_databaseRequest?.Cancel();CancelCompletion();}
         if(Results is not null)UpdateEditControls();
     }

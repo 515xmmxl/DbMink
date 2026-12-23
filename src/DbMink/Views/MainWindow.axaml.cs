@@ -37,7 +37,7 @@ public sealed partial class MainWindow : Window
     private CompletionWindow? _completion;
     public MainWindow()
     {
-        InitializeComponent();DataContext=_vm;InitializeCompletion();InitializeSqlContextMenu();InitWorkbench();
+        InitializeComponent();DataContext=_vm;InitializeCompletion();InitializeSqlContextMenu();InitWorkbench();InitRedisHost();
         Title=$"{AppInfo.DisplayName} — 数据库工作台";
         AppVersionText.Text=$"{AppInfo.DisplayName} {AppInfo.Version} · 数据库工具";
         HelpAbout.Header=$"关于 {AppInfo.DisplayName}";
@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
         SqlEditor.TextChanged+=(_,_)=>{if(!_loading && _displayedTab is not null)_displayedTab.Sql=SqlEditor.Text;};
         _vm.ResultChanged+=ShowResult;
         _vm.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainViewModel.Busy))UpdateEditControls();if(e.PropertyName is nameof(MainViewModel.Busy) or nameof(MainViewModel.ConnectionStatus))UpdateConnectionControls();if(e.PropertyName==nameof(MainViewModel.HasTab))UpdateWorkspaceState();};
-        Closed+=(_,_)=>{_databaseRequest?.Cancel();foreach(var tab in _vm.Tabs)ReleaseCatalogTab(tab);_vm.CancelObjectPaging();};
+        Closed+=(_,_)=>{_databaseRequest?.Cancel();foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);_vm.ReleaseRedisBrowser(tab);}_vm.CancelObjectPaging();_ = _vm.ReleaseAllRedisSessionsAsync();};
         Results.RowEditEnded+=(_,_)=>UpdateEditControls();
         Results.LoadingRow+=(_,e)=>e.Row.Header=(_gridOwner is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0)+e.Row.Index+1;
         Results.SelectionChanged+=(_,_)=>ResultSelectionChanged();
@@ -110,6 +110,7 @@ public sealed partial class MainWindow : Window
             // Prompt above the active dialog; a modal child would otherwise block or hide the confirmation.
             var owner=OwnedWindows.LastOrDefault(w=>w.IsVisible)??(Window)this;
             if((!valid || _vm.Tabs.Any(t=>t.IsDirty || t.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain))) && !await DialogUi.ConfirmAsync(owner,"有尚未保存的 SQL 或未提交的数据改动。确定关闭并放弃本地改动？结果未知的事务仍需核对数据库。","放弃本地改动"))return false;
+            if(!await HandleDirtyRedisTabsAsync(_vm.Tabs))return false;
             try{_vm.Settings.Width=Width;_vm.Settings.Height=Height;CaptureWorkspaceLayout();await _vm.Store.SaveSettingsAsync(_vm.Settings);}
             catch(Exception ex){_vm.Log("布局保存失败："+ex.Message);}
             return true;
@@ -149,6 +150,12 @@ public sealed partial class MainWindow : Window
     }
     private void NewQuery(object? sender,RoutedEventArgs e)
     {
+        if(_vm.Connection?.Kind == DatabaseKind.Redis)
+        {
+            int db = _vm.Tab is {IsRedisBrowserTab:true} or {IsRedisConsoleTab:true} ? _vm.Tab.RedisDbIndex : (int.TryParse(_vm.Connection.Database, out int d) && d>=0 ? d : 0);
+            OpenConsoleFlow(_vm.Connection, db);
+            return;
+        }
         if(_vm.Busy || !FlushGridEdits())return;
         _vm.NewQuery();
         if(!EditorPane.IsVisible){ClearFocusState();SetEditorVisible(true);}
@@ -167,6 +174,7 @@ public sealed partial class MainWindow : Window
     {
         if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
         bool active=ReferenceEquals(tab,_vm.Tab);
+        if(tab.IsRedisBrowserTab && !await HandleRedisDraftBeforeLeaveAsync(tab, tab.Title))return;
         bool valid=!active || FlushGridEdits();
         if((!valid || HasLocalChanges(tab)) && !await Confirm($"“{tab.Title}”有未保存脚本或未提交数据。确定放弃本地改动？","放弃本地改动"))return;
         int index=_vm.Tabs.IndexOf(tab);
@@ -174,7 +182,7 @@ public sealed partial class MainWindow : Window
         if(!valid)Results.CancelEdit();
         _vm.Tabs.RemoveAt(index);
         if(active)_vm.Tab=_vm.Tabs.Count==0?null:_vm.Tabs[Math.Min(index,_vm.Tabs.Count-1)];
-        ReleaseCatalogTab(tab);ReleaseStructureTab(tab);
+        ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);
         UpdateWorkspaceState();
     }
     private async void CloseOtherTabs(object? sender,RoutedEventArgs e)
@@ -183,7 +191,8 @@ public sealed partial class MainWindow : Window
         if(_vm.Tab is not {} keep)return;
         var closing=_vm.Tabs.Where(t=>!ReferenceEquals(t,keep)).ToArray();
         if(closing.Any(HasLocalChanges)&&!await Confirm("其他查询页存在未保存脚本或未提交数据。确定关闭并放弃这些改动？","关闭其它页"))return;
-        foreach(var tab in closing){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);}
+        if(!await HandleDirtyRedisTabsAsync(closing))return;
+        foreach(var tab in closing){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
         UpdateWorkspaceState();
     }
     private async void CloseAllTabs(object? sender,RoutedEventArgs e)
@@ -191,14 +200,27 @@ public sealed partial class MainWindow : Window
         if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
         if(_vm.Tabs.Count==0)return;
         if((!FlushGridEdits()||_vm.Tabs.Any(HasLocalChanges))&&!await Confirm("部分查询页存在未保存脚本或未提交数据。确定全部关闭并放弃这些改动？","全部关闭"))return;
-        foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);ReleaseStructureTab(tab);}
+        if(!await HandleDirtyRedisTabsAsync(_vm.Tabs))return;
+        foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
         _vm.Tabs.Clear();_vm.Tab=null;
         UpdateWorkspaceState();
     }
     private static bool HasLocalChanges(QueryTab tab)=>tab.IsDirty||tab.Edits is {} edits&&(edits.PendingCount>0||edits.CommitUncertain);
-    private void ChangeTab(object? sender,SelectionChangedEventArgs e)
+    private bool _revertingRedisTab;
+    private async void ChangeTab(object? sender,SelectionChangedEventArgs e)
     {
         if(SqlEditor is null)return;
+        if(!_revertingRedisTab && _displayedTab is {IsRedisBrowserTab:true} prevRedis && !ReferenceEquals(prevRedis, QueryTabs.SelectedItem) && (prevRedis.IsAuxDirty || _vm.GetRedisBrowser(prevRedis).IsDirtyDraft))
+        {
+            var target = QueryTabs.SelectedItem as QueryTab;
+            if(!await HandleRedisDraftBeforeLeaveAsync(prevRedis, prevRedis.Title))
+            {
+                _revertingRedisTab = true;
+                try { QueryTabs.SelectedItem = _displayedTab; _vm.Tab = _displayedTab; } finally { _revertingRedisTab = false; }
+                return;
+            }
+            _vm.Tab = target;
+        }
         if(!FlushGridEdits()){_vm.Tab=_displayedTab;return;}
         CancelCompletion();
         CaptureTabState();
@@ -220,6 +242,12 @@ public sealed partial class MainWindow : Window
     private void ChangeConnection(object? sender,SelectionChangedEventArgs e)
     {
         if(_vm.Connection is null||_suppressConnectionSwitch)return;
+        if(_vm.Connection.Kind == DatabaseKind.Redis)
+        {
+            if(_vm.Tab is not {IsRedisBrowserTab:true} && _vm.Tab is not {IsRedisConsoleTab:true})
+                _ = OpenDefaultRedisBrowserFlowAsync(_vm.Connection);
+            return;
+        }
         SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(_vm.Connection.Kind,_vm.Settings.Dark);
         if(_displayedTab is not null && _displayedTab.Connection?.Id!=_vm.Connection.Id){
             if(!FlushGridEdits() || _displayedTab.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain)){
@@ -330,7 +358,9 @@ public sealed partial class MainWindow : Window
     private async void OpenNodeMenu(object? sender,RoutedEventArgs e)=>await OpenSelected();
     private async Task OpenSelected()
     {
-        if(_vm.Busy || ObjectTree.SelectedItem is not ObjectNode node)return;
+        if(ObjectTree.SelectedItem is not ObjectNode node)return;
+        if(node.Profile.Kind==DatabaseKind.Redis){await OpenRedisTreeNodeAsync(node);return;}
+        if(_vm.Busy)return;
         if(node.IsSavedQuery){await OpenSavedQueryAsync(node);return;}
         if(node.Object is null)
         {

@@ -20,6 +20,7 @@ public sealed class ConnectionDialog : Window
     private readonly CheckBox _ssh=new(){Content="通过 SSH 隧道连接"};
     private readonly TextBox _sshHost=new(),_sshPort=new(),_sshUser=new(),_sshPassword=new(){PasswordChar='●'},_keyPath=new(),_passphrase=new(){PasswordChar='●'},_fingerprint=new(),_poolMin=new(),_poolMax=new();
     private CancellationTokenSource? _test;
+    private Grid? _usernameGrid,_databaseGrid,_integratedGrid,_publicKeyGrid,_timezoneGrid,_poolMinGrid,_poolMaxGrid;
     public ConnectionDialog(ConnectionProfile? original=null)
     {
         var heading=original is null ? "新建连接" : "编辑连接";
@@ -40,19 +41,21 @@ public sealed class ConnectionDialog : Window
         form.Children.Add(DialogUi.Field("数据库类型",_kind));
         form.Children.Add(DialogUi.Field("主机地址",_host));
         form.Children.Add(DialogUi.Field("端口",_port,controlWidth:120));
-        form.Children.Add(DialogUi.Field("默认数据库",_database));
-        form.Children.Add(DialogUi.Field("用户名",_username));
+        _databaseGrid=(Grid)DialogUi.Field("默认数据库",_database);
+        form.Children.Add(_databaseGrid);
+        _usernameGrid=(Grid)DialogUi.Field("用户名",_username);
+        form.Children.Add(_usernameGrid);
         form.Children.Add(DialogUi.Field("密码",_password));
 
         form.Children.Add(DialogUi.Divider());
         form.Children.Add(Section("连接选项"));
         form.Children.Add(DialogUi.Field("连接超时（秒）",_timeout,controlWidth:120));
-        form.Children.Add(DialogUi.Field("TDengine 时区",_timezone,controlWidth:260));
+        _timezoneGrid=(Grid)DialogUi.Field("TDengine 时区",_timezone,controlWidth:260);form.Children.Add(_timezoneGrid);
         form.Children.Add(DialogUi.Option(_ssl));
-        form.Children.Add(DialogUi.Option(_publicKey));
-        form.Children.Add(DialogUi.Option(_integrated));
-        form.Children.Add(DialogUi.Field("最小连接池",_poolMin,controlWidth:120));
-        form.Children.Add(DialogUi.Field("最大连接池",_poolMax,controlWidth:120));
+        _publicKeyGrid=(Grid)DialogUi.Option(_publicKey);form.Children.Add(_publicKeyGrid);
+        _integratedGrid=(Grid)DialogUi.Option(_integrated);form.Children.Add(_integratedGrid);
+        _poolMinGrid=(Grid)DialogUi.Field("最小连接池",_poolMin,controlWidth:120);form.Children.Add(_poolMinGrid);
+        _poolMaxGrid=(Grid)DialogUi.Field("最大连接池",_poolMax,controlWidth:120);form.Children.Add(_poolMaxGrid);
 
         form.Children.Add(DialogUi.Divider());
         form.Children.Add(Section("SSH 隧道"));
@@ -80,10 +83,22 @@ public sealed class ConnectionDialog : Window
         Closed+=(_,_)=>_test?.Cancel();
         Content=DialogUi.Shell(heading,"配置服务器信息，测试通过后保存；TDengine 使用 taosAdapter REST。",body,DialogUi.Footer(_message,test,cancel,save));
         _kind.SelectionChanged+=(_,_)=>{
-            var kind=(DatabaseKind)_kind.SelectedItem!;
-            _port.Text=(kind switch{DatabaseKind.MySQL=>3306,DatabaseKind.PostgreSQL=>5432,DatabaseKind.SqlServer=>1433,_=>6041}).ToString();
-            _username.Text=kind switch{DatabaseKind.PostgreSQL=>"postgres",DatabaseKind.SqlServer=>"sa",_=>"root"};
+            if(_kind.SelectedItem is not DatabaseKind kind)return;
+            _port.Text=(kind switch{DatabaseKind.MySQL=>3306,DatabaseKind.PostgreSQL=>5432,DatabaseKind.SqlServer=>1433,DatabaseKind.TDengine=>6041,DatabaseKind.Redis=>6379,_=>6379}).ToString();
+            _username.Text=kind switch{DatabaseKind.PostgreSQL=>"postgres",DatabaseKind.SqlServer=>"sa",DatabaseKind.Redis=>"",_=>"root"};
+            if(kind==DatabaseKind.Redis&&string.IsNullOrWhiteSpace(_database.Text))_database.Text="0";
+            UpdateKindFields();
         };
+        UpdateKindFields();
+    }
+    private void UpdateKindFields()
+    {
+        bool redis=_kind.SelectedItem is DatabaseKind kind&&kind==DatabaseKind.Redis;
+        if(_usernameGrid?.Children.OfType<TextBlock>().FirstOrDefault() is {} userLabel)userLabel.Text=redis?"ACL 用户名（可留空）":"用户名";
+        if(_databaseGrid?.Children.OfType<TextBlock>().FirstOrDefault() is {} dbLabel)dbLabel.Text=redis?"默认逻辑库编号":"默认数据库";
+        if(_database is not null)_database.Watermark=redis?"0":"";
+        foreach(var grid in new[]{_integratedGrid,_publicKeyGrid,_timezoneGrid,_poolMinGrid,_poolMaxGrid})
+            if(grid is not null)grid.IsVisible=!redis;
     }
     private static TextBlock Section(string title)=>new(){Text=title,Classes={"sectionTitle"},Margin=new Thickness(0,0,0,12)};
     private ConnectionProfile Read()
@@ -93,7 +108,13 @@ public sealed class ConnectionDialog : Window
         if(!int.TryParse(_timeout.Text,out var timeout)||timeout is <1 or >300)throw new InvalidOperationException("超时必须在 1–300 秒之间。");
         if(!int.TryParse(_poolMin.Text,out var min)||!int.TryParse(_poolMax.Text,out var max)||min<0||max<1||max>10000||min>max)throw new InvalidOperationException("连接池范围应满足 0 ≤ 最小值 ≤ 最大值 ≤ 10000，最大值至少为 1。");
         if(!int.TryParse(_sshPort.Text,out var sshPort)||sshPort is <1 or >65535)throw new InvalidOperationException("SSH 端口无效。");
-        return new ConnectionProfile{Id=_id,Name=_name.Text.Trim(),Group=_legacyGroup,Kind=(DatabaseKind)_kind.SelectedItem!,Host=_host.Text.Trim(),Port=port,Database=_database.Text?.Trim()??"",Username=_username.Text??"",Password=_password.Text??"",Timeout=timeout,Ssl=_ssl.IsChecked==true,AllowPublicKeyRetrieval=_publicKey.IsChecked==true,IntegratedSecurity=_integrated.IsChecked==true,Timezone=_timezone.Text??"Asia/Shanghai",MinimumPoolSize=min,MaximumPoolSize=max,Favorite=_favorite,Color=_color,
+        string database=_database.Text?.Trim()??"";
+        if(_kind.SelectedItem is DatabaseKind kind&&kind==DatabaseKind.Redis)
+        {
+            if(!int.TryParse(database,out var dbIndex)||dbIndex<0||dbIndex>255)throw new InvalidOperationException("默认逻辑库编号必须是 0–255 的整数。");
+            database=dbIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return new ConnectionProfile{Id=_id,Name=_name.Text.Trim(),Group=_legacyGroup,Kind=(DatabaseKind)_kind.SelectedItem!,Host=_host.Text.Trim(),Port=port,Database=database,Username=_username.Text??"",Password=_password.Text??"",Timeout=timeout,Ssl=_ssl.IsChecked==true,AllowPublicKeyRetrieval=_publicKey.IsChecked==true,IntegratedSecurity=_integrated.IsChecked==true,Timezone=_timezone.Text??"Asia/Shanghai",MinimumPoolSize=min,MaximumPoolSize=max,Favorite=_favorite,Color=_color,
             Ssh=new(){Enabled=_ssh.IsChecked==true,Host=_sshHost.Text?.Trim()??"",Port=sshPort,Username=_sshUser.Text??"",Password=_sshPassword.Text??"",PrivateKeyPath=_keyPath.Text??"",Passphrase=_passphrase.Text??"",HostKeyFingerprint=_fingerprint.Text?.Trim()??""}};
     }
 }

@@ -114,7 +114,7 @@ public sealed partial class MainWindow
         }
         Row("连接类型",p.Kind.DisplayName());
         Row("主机",$"{p.Host}:{p.Port}");
-        Row("默认数据库",string.IsNullOrWhiteSpace(p.Database)?"未设置":p.Database);
+        Row(p.Kind==DatabaseKind.Redis?"默认逻辑库":"默认数据库",p.Kind==DatabaseKind.Redis?"db"+(string.IsNullOrWhiteSpace(p.Database)?"0":p.Database):(string.IsNullOrWhiteSpace(p.Database)?"未设置":p.Database));
         Row("用户名",string.IsNullOrWhiteSpace(p.Username)?"未设置":p.Username);
         Row("密码",Masked(p.Password));
         Row("SSL",p.Ssl?"已启用":"未启用");

@@ -253,7 +253,7 @@ internal static class DatabaseFeatureChecks
         var badgeVm=new MainViewModel(p=>new Probe(p));
         foreach(var kind in Enum.GetValues<DatabaseKind>())badgeVm.Connections.Add(new(){Name=kind.ToString(),Kind=kind});
         badgeVm.RebuildTree();
-        check(badgeVm.Nodes.Select(n=>n.ConnectionBadgeText).Distinct().Count()==4&&badgeVm.Nodes.Select(n=>n.ConnectionKindLabel).Distinct().Count()==4&&badgeVm.Nodes.Select(n=>n.IconColor).Distinct().Count()==4,"connection tree badges, type labels and default colors are distinct for each database kind");
+        check(badgeVm.Nodes.Select(n=>n.ConnectionBadgeText).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.ConnectionKindLabel).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.IconColor).Distinct().Count()==5,"connection tree badges, type labels and default colors are distinct for each database kind");
         var customColorVm=new MainViewModel(p=>new Probe(p));customColorVm.Connections.Add(new(){Name="custom",Kind=DatabaseKind.MySQL,Color="#123456"});customColorVm.RebuildTree();
         check(customColorVm.Nodes[0].IconColor=="#123456"&&customColorVm.Nodes[0].ConnectionKindLabel=="MySQL"&&customColorVm.Nodes[0].ConnectionBadgeText=="M","custom connection color overrides badge color without hiding database kind");
         vm.RebuildTree("no-matching-connection");check(vm.Nodes.Count==0,"connection filtering leaves no empty group nodes");vm.RebuildTree();retainedConnection=vm.Nodes[0];
@@ -263,7 +263,7 @@ internal static class DatabaseFeatureChecks
         await vm.OpenTableAsync(new(){Profile=profile,Database="sales",Object=first.Table},100);
         check(vm.Tabs.Count==tabsBeforeOpen&&ReferenceEquals(vm.Tab,first),"reopening a table reuses its tab and preserves local state");
         vm.SelectDatabase("warehouse");vm.NewQuery();check(vm.Tab?.Connection?.Database=="warehouse","new query inherits the selected database");
-        foreach(var kind in Enum.GetValues<DatabaseKind>()){
+        foreach(var kind in DatabaseKindExtensions.SqlKinds){
             await using var provider=DbProviderFactory.Create(new(){Kind=kind});var sql=DatabaseDdl.CreateDatabase(provider,kind,"odd ; name");check(sql.Contains(provider.Quote("odd ; name")),kind+" create database quotes identifier");
             var table=new DbObject("db",kind==DatabaseKind.PostgreSQL?"public":"dbo","items","表");
             if(kind!=DatabaseKind.TDengine)check(DatabaseDdl.RenameTable(provider,kind,table,"new ' ; name").Contains(kind==DatabaseKind.SqlServer?"new '' ; name":provider.Quote("new ' ; name")),kind+" rename table preserves quoted names");

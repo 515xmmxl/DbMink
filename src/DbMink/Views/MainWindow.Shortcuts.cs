@@ -132,7 +132,7 @@ public sealed partial class MainWindow
             case "query.open":OpenScript(this,args);break;
             case "query.save":SaveScript(this,args);break;
             case "query.close":CloseTab(this,args);break;
-            case "query.execute":await Run();break;
+            case "query.execute":if(_vm.Tab?.IsRedisConsoleTab==true){await RunRedisConsoleFromUiAsync();}else await Run();break;
             case "query.executeSelection":await Run(selectionOnly:true);break;
             case "query.executeCurrent":RunCurrentStatement(this,args);break;
             case "query.stop":StopSql(this,args);break;
