@@ -9,7 +9,7 @@ ISS = ROOT / "packaging" / "windows" / "DbMink.iss"
 
 class InstallerLocaleTests(unittest.TestCase):
     def _iss_text(self):
-        return ISS.read_text(encoding="utf-8-sig")
+        return ISS.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
 
     def test_chinese_language_is_repo_bundled_not_compiler_unofficial(self):
         text = self._iss_text()
@@ -24,7 +24,7 @@ class InstallerLocaleTests(unittest.TestCase):
         target = ISS.parent / "ChineseSimplified.isl"
         raw = target.read_bytes()
         self.assertTrue(raw.startswith(b"\xef\xbb\xbf"), "Chinese .isl must be UTF-8 with BOM so ISCC never misdecodes as ANSI")
-        text = raw.decode("utf-8-sig")
+        text = raw.decode("utf-8-sig").replace("\r\n", "\n")
         self.assertIn("LanguageID=$0804", text)
         self.assertIn("LanguageCodePage=936", text)
         for expected in (
