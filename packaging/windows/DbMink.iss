@@ -32,8 +32,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{group}\DbMink"; Filename: "{app}\DbMink.exe"
 Name: "{autodesktop}\DbMink"; Filename: "{app}\DbMink.exe"; Tasks: desktopicon
 [Languages]
-; Inno Setup 6.5~6.7 将简体中文放在 Languages\Unofficial 下，仅列中文可避免弹出语言选择框，安装与卸载默认均为中文
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\Unofficial\ChineseSimplified.isl"
+; Inno 官方安装器不带 Unofficial 中文语言包，随仓库内置 6.7.1 对应的简体中文 .isl 保证 CI 自包含；仅列中文避免弹出语言选择框
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Run]
