@@ -111,5 +111,15 @@ internal static class FilterChecks
         check(tab.Filter=="tenant = 3" && vm.Status.Contains("单个 WHERE"),"manual mode retains the single predicate guard");
         raw.Focus();window.KeyPress(Key.Escape,RawInputModifiers.None,PhysicalKey.None,null);pump();
         check(tab.Filter=="" && !raw.IsVisible && Field(0).SelectedIndex==-1 && tab.AppliedFilter is null,"escape clears filtering and resets the picker");
+        click("FilterTableButton");window.UpdateLayout();pump();
+        check(!filterEditor.IsVisible && window.FindControl<Grid>("BrowseBar")!.Bounds.Height<1 && window.FindControl<Border>("PaginationBar")!.IsVisible && window.FindControl<TextBlock>("ToolbarFilterSummary")!.IsVisible,
+            "toolbar filter button collapses filter to zero height while keeping summary in toolbar and pagination below");
+        if(Environment.GetEnvironmentVariable("DBMINK_FILTER_COLLAPSED_PREVIEW") is {Length:>0} collapsedPath){
+            window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();pump();
+            using var frame=window.CaptureRenderedFrame();frame!.Save(collapsedPath);
+        }
+        click("FilterTableButton");window.UpdateLayout();pump();
+        check(filterEditor.IsVisible && window.FindControl<Button>("FilterTableButton")!.Classes.Contains("active"),"single toolbar filter button expands panel and shows active state");
+        click("FilterTableButton");window.UpdateLayout();pump();
     }
 }

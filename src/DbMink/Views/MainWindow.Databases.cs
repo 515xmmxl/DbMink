@@ -45,13 +45,14 @@ public sealed partial class MainWindow
     private async void ChangeDatabase(object? sender,SelectionChangedEventArgs e)
     {
         if(_loadingDatabases||DatabasePicker.SelectedItem is not string database||database==_vm.CurrentProfile?.Database)return;
-        bool catalog=TableCatalogPanel.IsVisible;
+        bool catalog=_vm.Tab?.IsCatalogTab==true;
         bool tableTab=_vm.Tab?.IsTableTab==true;
         try{
             if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");
             _vm.SelectDatabase(database);
             CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();
-            if(catalog||tableTab)await ShowTableCatalog();
+            if(catalog)await ShowTableCatalogAsync(_vm.CurrentProfile,retargetCurrent:true,forceReload:true);
+            else if(tableTab)await ShowTableCatalogAsync(_vm.CurrentProfile,forceReload:true);
         }
         catch(Exception ex){_vm.Log(ex.Message);_loadingDatabases=true;DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;_loadingDatabases=false;}
     }
@@ -63,14 +64,23 @@ public sealed partial class MainWindow
         if(_vm.IsClosed(p))throw new InvalidOperationException("请先打开连接。");
         if(database&&string.IsNullOrWhiteSpace(p.Database))throw new InvalidOperationException("请先选择数据库。");return p;
     }
+    private async Task RefreshConnectionsPreservingStateAsync()
+    {
+        foreach(var node in _vm.Nodes.Where(n=>n.IsConnection&&n.Loaded&&!_vm.IsClosed(n.Profile)).ToArray())
+            await RefreshObjects(node.Profile);
+        if(_vm.Connection is not null&&!_vm.IsClosed(_vm.Connection))await RefreshDatabasePicker(true);
+        _vm.Log("连接与对象已刷新。");
+    }
     private async Task RefreshObjects(ConnectionProfile profile,string? database=null)
     {
         _vm.CancelObjectPaging(profile.Id);
         _objectSuggestions.Clear();_columnSuggestions.Clear();
         await RefreshDatabasePicker(true);
         foreach(var node in _vm.Nodes.Where(n=>n.Profile.Id==profile.Id).ToArray()){
+            var openDatabases=node.Children.Where(c=>c.IsDatabase&&c.IsOpen).Select(c=>c.Database).Where(d=>d is not null).ToHashSet();
+            if(database is not null)openDatabases.Add(database);
             node.Loaded=false;await _vm.ExpandAsync(node);
-            if(database is not null&&node.Children.FirstOrDefault(n=>n.Database==database) is {} dbNode)await _vm.ExpandAsync(dbNode);
+            foreach(var dbNode in node.Children.Where(c=>c.IsDatabase&&c.Database is not null&&openDatabases.Contains(c.Database)).ToArray())await _vm.ExpandAsync(dbNode);
         }
     }
     private async void CreateDatabase(object? sender,RoutedEventArgs e)

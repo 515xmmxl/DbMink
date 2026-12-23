@@ -9,7 +9,7 @@ namespace DbMink.Views;
 public sealed class ConnectionDialog : Window
 {
     private readonly TextBox _name=new(),_host=new(),_port=new(),_database=new(),_username=new(),_password=new(){PasswordChar='●'},_timeout=new(),_timezone=new();
-    private readonly ComboBox _kind=new(){ItemsSource=Enum.GetValues<DatabaseKind>()};
+    private readonly ComboBox _kind=new(){ItemsSource=Enum.GetValues<DatabaseKind>(),ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<DatabaseKind>((kind,_)=>new TextBlock{Text=kind.DisplayName()})};
     private readonly CheckBox _ssl=new(){Content="启用 SSL（验证服务器证书）"},_integrated=new(){Content="Windows 身份验证（仅 SQL Server）"};
     private readonly CheckBox _publicKey=new(){Content="允许获取 MySQL RSA 公钥（仅可信服务器）"};
     private readonly TextBlock _message=DialogUi.Status();

@@ -59,7 +59,8 @@ public sealed partial class MainWindow
     private async void DesignCurrentTable(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy)return;
-        if(TableCatalogPanel.IsVisible){OpenCatalogDesign(sender,e);return;}
+        if(_vm.Tab?.IsCatalogTab==true || TableCatalogPanel.IsVisible){OpenCatalogDesign(sender,e);return;}
+        if(_vm.Tab is {IsStructureTab:true}){DesignStructureTabTable(sender,e);return;}
         if(_vm.Tab is {Table:{} table,Connection:{} profile} && IsTableObject(table) && !_vm.IsClosed(profile))
             await OpenDesigner(profile,table);
         else _vm.Log("请先打开要设计的表。");
@@ -73,10 +74,10 @@ public sealed partial class MainWindow
         }
         bool idle=!_vm.Busy;
         bool connected=idle && _vm.Connection is {} c && !_vm.IsClosed(c);
-        bool page=idle && _vm.HasTab && !TableCatalogPanel.IsVisible;
+        bool page=idle && _vm.Tab is {IsCatalogTab:false,IsStructureTab:false};
         bool script=page && SqlEditor.Document.TextLength>0;
         bool results=page && _vm.Tab?.Result is {Columns.Count:>0};
-        var table=TableCatalogPanel.IsVisible?TableCatalogGrid.SelectedItem as DbObject:_vm.Tab?.Table;
+        var table=_vm.Tab?.IsCatalogTab==true?TableCatalogGrid.SelectedItem as DbObject:(_vm.Tab?.Table??_vm.Tab?.StructureObject);
         Enable(FileNewQuery,"query.new",idle);
         Enable(FileOpenScript,"query.open",idle);
         Enable(FileSaveScript,"query.save",page);

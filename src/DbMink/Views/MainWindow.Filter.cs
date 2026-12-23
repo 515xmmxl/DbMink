@@ -19,13 +19,19 @@ public sealed partial class MainWindow
     private string? _lastGenerated;
     private bool _filterExpanded;
 
-    private void ToggleFilterPanel(object? sender,RoutedEventArgs e)=>SetFilterExpanded(!_filterExpanded);
+    private void ToggleFilterFromToolbar(object? sender,RoutedEventArgs e)
+    {
+        if(_vm.Tab?.IsTableTab!=true)return;
+        if(_filterExpanded)SetFilterExpanded(false);
+        else FocusWhereFilter();
+    }
     private void SetFilterExpanded(bool expanded)
     {
         _filterExpanded=expanded;
         FilterEditor.IsVisible=expanded;
-        FilterToggleChevron.RenderTransform=expanded?new RotateTransform{Angle=180,CenterX=5.5,CenterY=5.5}:null;
-        ToolTip.SetTip(FilterToggleButton,expanded?"收起整表筛选条件":"展开整表筛选条件");
+        FilterTableButton.Classes.Set("active",expanded);
+        ToolTip.SetTip(FilterTableButton,ShortcutTip(expanded?"收起整表筛选":"展开 / 收起整表筛选","data.filter"));
+        UpdateFilterSummary();
     }
     private TableFilter ReadConditions()=>new(FilterLogic.SelectedIndex==1,FilterRows.Children.OfType<FilterRow>().Select(r=>r.Clause).ToArray());
 
@@ -135,7 +141,16 @@ public sealed partial class MainWindow
     }
     private void UpdateFilterSummary()
     {
-        if(_loadingFilter || _filterOwner is not {} tab)return;
+        if(_loadingFilter||FilterLogic is null||FilterRows is null||FilterSummary is null||ToolbarFilterSummary is null)return;
+        ToolbarFilterSummary.IsVisible=!_filterExpanded&&_filterOwner is not null;
+        if(_filterOwner is {} summaryTab)
+        {
+            bool hasFilter=summaryTab.AppliedFilter is {Clauses.Count:>0}||summaryTab.Filter.Length>0;
+            ToolbarFilterSummary.Text=summaryTab.AppliedFilter is {Clauses.Count:>0} f?$"{f.Clauses.Count} 条条件":summaryTab.Filter.Length>0?"SQL 条件":"未筛选";
+            ToolbarFilterSummary.Classes.Set("filtered",hasFilter);
+            ToolTip.SetTip(ToolbarFilterSummary,summaryTab.Filter.Length>0?$"当前整表筛选（{summaryTab.Filter}）":"当前未启用整表筛选");
+        }
+        if(_filterOwner is not {} tab)return;
         bool many=FilterRows.Children.Count>1;
         FilterLogic.IsVisible=many && !WhereFilter.IsVisible;
         foreach(var row in FilterRows.Children.OfType<FilterRow>())row.ShowRemove(many);

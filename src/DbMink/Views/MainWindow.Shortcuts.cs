@@ -67,7 +67,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(DatabaseToolsButton,ShortcutTip("数据库工具","tools.database"));
         ToolTip.SetTip(SettingsButton,ShortcutTip("设置","tools.settings"));
         ToolTip.SetTip(ChartButton,ShortcutTip("图表","tools.chart"));
-        ToolTip.SetTip(FilterTableButton,ShortcutTip("定位到整表筛选器","data.filter"));
+        ToolTip.SetTip(FilterTableButton,ShortcutTip("展开或收起整表筛选","data.filter"));
         ToolTip.SetTip(RefreshPageButton,ShortcutTip("刷新当前页","view.refresh"));
         StartRunKey.Text=ShortcutTip("运行全部","query.execute");
         StartSaveKey.Text=ShortcutTip("保存脚本","query.save");
@@ -201,15 +201,16 @@ public sealed partial class MainWindow
 
     private async Task RefreshCurrent()
     {
-        if(TableCatalogPanel.IsVisible){await ShowTableCatalog();return;}
+        if(_vm.Busy)return;
+        if(_vm.Tab is {IsCatalogTab:true} catalogTab){await EnsureCatalogLoadedAsync(catalogTab,forceReload:true);return;}
+        if(_vm.Tab is {IsStructureTab:true} structureTab){await LoadStructureAsync(structureTab,forceReload:true);return;}
         if(_vm.Tab?.Table is not null){await Browse(_vm.Tab.Page,_vm.Tab.Filter);return;}
-        if(_vm.Connection is not null){_vm.RebuildTree();await RefreshDatabasePicker(true);}
+        await RefreshConnectionsPreservingStateAsync();
     }
 
     private void FocusWhereFilter()
     {
         if(_vm.Tab?.Table is null)return;
-        if(TableCatalogPanel.IsVisible)CloseCatalog();
         SetFilterExpanded(true);
         FilterEditor.UpdateLayout();
         if(WhereFilter.IsVisible){WhereFilter.Focus();WhereFilter.SelectAll();}

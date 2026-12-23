@@ -24,13 +24,16 @@ internal static class DatabaseFeatureChecks
         check(!logs.IsExpanded,"task logs default to collapsed to leave space for data");
         var originalSidebar=workspace.ColumnDefinitions[0].ActualWidth;
         var focus=typeof(MainWindow).GetMethod("ToggleFocusMode",flags)!;
+        var focusButton=window.FindControl<Button>("FocusModeButton")!;
+        check(!focusButton.IsVisible,"focus button stays out of toolbar in normal layout");
         focus.Invoke(window,[null,new Avalonia.Interactivity.RoutedEventArgs()]);Dispatcher.UIThread.RunJobs();
         check(!sidebar.IsVisible&&!editor.IsVisible&&!logs.IsVisible&&workspace.ColumnDefinitions[0].Width.Value==0,"focus mode gives sidebar editor and log space to the workspace");
+        check(focusButton.IsVisible,"exit focus button becomes visible inside focus mode");
         typeof(MainWindow).GetMethod("CaptureWorkspaceLayout",flags)!.Invoke(window,null);
         var layoutVm=(MainViewModel)window.DataContext!;
         check(layoutVm.Settings.SidebarWidth>=180&&layoutVm.Settings.EditorRatio>0,"saving in focus mode preserves expanded layout dimensions");
         focus.Invoke(window,[null,new Avalonia.Interactivity.RoutedEventArgs()]);Dispatcher.UIThread.RunJobs();
-        check(sidebar.IsVisible&&editor.IsVisible&&logs.IsVisible&&Math.Abs(workspace.ColumnDefinitions[0].Width.Value-originalSidebar)<1,"leaving focus mode restores previous panel visibility and sidebar width");
+        check(sidebar.IsVisible&&editor.IsVisible&&logs.IsVisible&&Math.Abs(workspace.ColumnDefinitions[0].Width.Value-originalSidebar)<1&&!focusButton.IsVisible,"leaving focus mode restores previous panel visibility and hides focus button");
         var vm=(MainViewModel)window.DataContext!;var originalConnection=vm.Connection;var originalTab=vm.Tab;var profile=new ConnectionProfile{Name="选择数据库测试",Kind=DatabaseKind.PostgreSQL,Database="sales"};
         var cached=(Dictionary<Guid,IReadOnlyList<string>>)typeof(MainWindow).GetField("_databaseLists",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
         cached[profile.Id]=["sales","warehouse"];vm.Connections.Add(profile);vm.Connection=profile;vm.NewQuery(profile:profile);Dispatcher.UIThread.RunJobs();
@@ -127,48 +130,100 @@ internal static class DatabaseFeatureChecks
         check(switchRun.IsCompleted&&vm.Tab?.Result?.Rows[0][0]?.ToString()=="sales",
             "executing after switching database targets the newly selected database");
         picker.SelectedItem="warehouse";Dispatcher.UIThread.RunJobs();
-        factoryField.SetValue(vm,originalFactory);
-        var catalogField=typeof(MainWindow).GetField("_catalogTables",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-        catalogField.SetValue(window,new DbObject[]{new("warehouse","public","orders","表"),new("warehouse","audit","events","表")});
-        var filter=window.FindControl<TextBox>("TableCatalogFilter")!;filter.Text=" audit ";Dispatcher.UIThread.RunJobs();
+        void AwaitTask(Task task){var end=DateTime.UtcNow.AddSeconds(5);while(!task.IsCompleted&&DateTime.UtcNow<end){Dispatcher.UIThread.RunJobs();Thread.Sleep(2);}task.GetAwaiter().GetResult();}
+        var showCatalogMethod=typeof(MainWindow).GetMethod("ShowTableCatalogAsync",flags)!;
+        var openStructureMethod=typeof(MainWindow).GetMethod("OpenStructureTabAsync",flags)!;
+        var closeTabMethod=typeof(MainWindow).GetMethod("CloseTabAsync",flags)!;
+        var retainedQueryTab=vm.Tab!;retainedQueryTab.Sql="SELECT 'keep this draft'";var retainedSql=retainedQueryTab.Sql;
+        AwaitTask((Task)showCatalogMethod.Invoke(window,[MainViewModel.CloneForDatabase(profile,"warehouse"),false,true])!);
+        Dispatcher.UIThread.RunJobs();window.UpdateLayout();
+        var catalogTab=vm.Tab!;
+        var filter=window.FindControl<TextBox>("TableCatalogFilter")!;
         var catalogGrid=window.FindControl<DataGrid>("TableCatalogGrid")!;
+        check(catalog.IsVisible&&vm.Tab.IsCatalogTab&&!editor.IsVisible&&catalogTab.Title=="表列表 · warehouse"&&window.FindControl<TabStrip>("WorkspaceModeTabs") is null,
+            "catalog opens as a real workspace tab without pseudo mode tabs");
+        check(catalogGrid.ItemsSource!.Cast<DbObject>().Count()==2,$"catalog loads objects from provider into its own tab (count={catalogGrid.ItemsSource?.Cast<DbObject>().Count()}, filter='{filter.Text}', status={vm.Status}, logs={string.Join(" | ", vm.Logs.Take(3))})");
+        filter.Text=" audit ";Dispatcher.UIThread.RunJobs();
         check(catalogGrid.ItemsSource!.Cast<DbObject>().Single().Name=="events","catalog filter trims input and searches schemas");
         filter.Text="missing_table";Dispatcher.UIThread.RunJobs();
         check(window.FindControl<TextBlock>("TableCatalogSummary")!.Text!.Contains("没有匹配"),"catalog reports no matches instead of a blank workspace");
-        filter.Text="";Dispatcher.UIThread.RunJobs();
-        check(catalogGrid.ItemsSource!.Cast<DbObject>().Count()==2,"clearing catalog search restores all objects");
-        typeof(MainWindow).GetField("_catalogProfile",flags)!.SetValue(window,MainViewModel.CloneForDatabase(profile,"warehouse"));
-        typeof(MainWindow).GetField("_catalogHasLoaded",flags)!.SetValue(window,true);
-        var workspaceModes=window.FindControl<TabStrip>("WorkspaceModeTabs")!;
-        var retainedSql=vm.Tab!.Sql;var retainedTabCount=vm.Tabs.Count;
-        workspaceModes.SelectedIndex=0;Dispatcher.UIThread.RunJobs();
-        check(catalog.IsVisible,"data tables workspace tab displays the catalog without replacing query tabs");
-        filter.Text="audit";Dispatcher.UIThread.RunJobs();workspaceModes.SelectedIndex=1;Dispatcher.UIThread.RunJobs();
-        check(!catalog.IsVisible&&vm.Tab.Sql==retainedSql&&vm.Tabs.Count==retainedTabCount,"switching to SQL preserves the existing query and tabs");
-        workspaceModes.SelectedIndex=0;Dispatcher.UIThread.RunJobs();
-        check(catalog.IsVisible&&filter.Text=="audit"&&catalogGrid.ItemsSource!.Cast<DbObject>().Single().Name=="events","returning to data tables preserves the catalog filter and cached objects");
-        filter.Text="";Dispatcher.UIThread.RunJobs();
-        catalog.IsVisible=true;window.UpdateLayout();Dispatcher.UIThread.RunJobs();
+        filter.Text="audit";Dispatcher.UIThread.RunJobs();
+        window.FindControl<ListBox>("QueryTabs")!.SelectedItem=retainedQueryTab;Dispatcher.UIThread.RunJobs();
+        check(!catalog.IsVisible&&editor.IsVisible&&ReferenceEquals(vm.Tab,retainedQueryTab)&&vm.Tab.Sql==retainedSql&&vm.Tabs.Contains(catalogTab),
+            "switching to query tab hides catalog and preserves query draft and catalog tab");
+        window.FindControl<ListBox>("QueryTabs")!.SelectedItem=catalogTab;Dispatcher.UIThread.RunJobs();
+        check(catalog.IsVisible&&filter.Text=="audit"&&catalogGrid.ItemsSource!.Cast<DbObject>().Single().Name=="events","returning to catalog tab restores its filter and cached objects");
+        filter.Text="";Dispatcher.UIThread.RunJobs();window.UpdateLayout();
+        catalogGrid.SelectedItem=catalogGrid.ItemsSource!.Cast<DbObject>().First(o=>o.Name=="events");
+        catalogGrid.RaiseEvent(new ContextRequestedEventArgs{RoutedEvent=Control.ContextRequestedEvent});Dispatcher.UIThread.RunJobs();
+        var menu=catalogGrid.ContextMenu!;
+        check(menu.IsOpen&&menu.ItemsSource!.OfType<MenuItem>().Any(m=>m.Header?.ToString()=="表结构"),"catalog row menu offers unified structure action");menu.Close();
         var targetRow=catalogGrid.GetVisualDescendants().OfType<DataGridRow>().First(r=>r.DataContext is DbObject{Name:"events"});
         var targetPoint=targetRow.TranslatePoint(new Point(30,targetRow.Bounds.Height/2),window)!.Value;
         catalogGrid.SelectedItem=catalogGrid.ItemsSource!.Cast<DbObject>().First(o=>o.Name=="orders");
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();
         window.MouseDown(targetPoint,MouseButton.Right);window.MouseUp(targetPoint,MouseButton.Right);Dispatcher.UIThread.RunJobs();
-        var menu=catalogGrid.ContextMenu!;
         check(menu.IsOpen&&catalogGrid.SelectedItem is DbObject{Name:"events"},"right click on a catalog row opens its menu and selects the clicked table");
         var renameItem=menu.ItemsSource!.OfType<MenuItem>().Single(m=>m.Header?.ToString()=="重命名");
-        check(renameItem.IsEnabled&&menu.ItemsSource!.OfType<MenuItem>().Any(m=>m.Header?.ToString()?.StartsWith("属性")==true),"catalog row menu offers enabled rename and structure properties");
         menu.Close();renameItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));Dispatcher.UIThread.RunJobs();
         var renameDialog=window.OwnedWindows.FirstOrDefault(w=>w.Title=="重命名表 · events");
         check(renameDialog is not null,"catalog rename action targets the right-clicked table instead of the tree selection");renameDialog?.Close();Dispatcher.UIThread.RunJobs();
         var blankPoint=catalogGrid.TranslatePoint(new Point(30,catalogGrid.Bounds.Height-8),window)!.Value;
         window.MouseDown(blankPoint,MouseButton.Right);window.MouseUp(blankPoint,MouseButton.Right);Dispatcher.UIThread.RunJobs();
         check(!menu.IsOpen,"catalog blank-space right click does not act on a previously selected table");
-        catalogGrid.SelectedItem=catalogGrid.ItemsSource!.Cast<DbObject>().First(o=>o.Name=="orders");
-        catalogGrid.RaiseEvent(new ContextRequestedEventArgs{RoutedEvent=Control.ContextRequestedEvent});Dispatcher.UIThread.RunJobs();
-        check(menu.IsOpen,"keyboard context request opens menu for the selected catalog table");menu.Close();
+
+        AwaitTask((Task)openStructureMethod.Invoke(window,[MainViewModel.CloneForDatabase(profile,"warehouse"),new DbObject("warehouse","audit","events","表")])!);
+        Dispatcher.UIThread.RunJobs();window.UpdateLayout();
+        var structurePanel=window.FindControl<Border>("TableStructurePanel")!;
+        var structureTab=vm.Tab!;
+        var columnsGrid=window.FindControl<DataGrid>("StructureColumnsGrid")!;
+        check(structurePanel.IsVisible&&structureTab.IsStructureTab&&!catalog.IsVisible&&vm.Tabs.Contains(catalogTab)
+            &&!window.OwnedWindows.Any(w=>w.IsVisible&&(w.Title??"").StartsWith("表结构 ·")),
+            "structure opens as a workspace tab while keeping catalog tab open and popping no dialog");
+        check(columnsGrid.Columns.Count==8&&columnsGrid.Columns.Any(c=>c.Header?.ToString()=="字段名")&&!columnsGrid.Columns.Any(c=>c.Header?.ToString()=="IsIdentity")
+            &&columnsGrid.ItemsSource!.Cast<object>().Count()==2&&window.FindControl<AvaloniaEdit.TextEditor>("StructureDdlEditor")!.IsReadOnly,
+            "structure tab uses explicit Chinese columns and read-only rows");
+        check(window.FindControl<AvaloniaEdit.TextEditor>("StructureDdlEditor")!.Text.Contains("CREATE TABLE events"),"structure tab renders DDL definition in highlighted editor");
+        if(Environment.GetEnvironmentVariable("DBMINK_STRUCTURE_PREVIEW") is {Length:>0} structurePreview){
+            window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Dispatcher.UIThread.RunJobs();
+            using var frame=window.CaptureRenderedFrame();frame!.Save(structurePreview);
+        }
+        AwaitTask((Task)openStructureMethod.Invoke(window,[MainViewModel.CloneForDatabase(profile,"warehouse"),new DbObject("warehouse","audit","events","表")])!);
+        check(vm.Tabs.Count(t=>t.IsStructureTab)==1,"reopening structure for the same table reuses its existing tab");
+
+        AwaitTask((Task)closeTabMethod.Invoke(window,[structureTab])!);
+        Dispatcher.UIThread.RunJobs();
+        check(!structurePanel.IsVisible&&!vm.Tabs.Contains(structureTab),"closing structure tab removes it from tabs and hides its panel");
         typeof(MainWindow).GetMethod("CloseCatalog",flags)!.Invoke(window,null);
-        var retainedTab=vm.Tab!;retainedTab.Sql="SELECT 'keep this draft'";
+        Dispatcher.UIThread.RunJobs();
+        check(!catalog.IsVisible&&!vm.Tabs.Contains(catalogTab)&&vm.Tab is {IsCatalogTab:false,IsStructureTab:false},"CloseCatalog closes active catalog tab without leaving a special page");
+
+        var buildMenuMethod=typeof(MainWindow).GetMethod("BuildTreeContextMenu",flags)!;
+        int queryTabsBefore=vm.Tabs.Count(t=>t.IsQueryTab);
+        buildMenuMethod.Invoke(window,[new ObjectNode{Label="sales",Profile=profile,Database="sales",Kind=ObjectNodeKind.Database,IsOpen=true}]);
+        var catalogMenuItem=window.FindControl<TreeView>("ObjectTree")!.ContextMenu!.ItemsSource!.OfType<MenuItem>().Single(m=>m.Header?.ToString()=="查看表列表");
+        catalogMenuItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        var navDeadline=DateTime.UtcNow.AddSeconds(5);
+        while((vm.Tab is not {IsCatalogTab:true}||vm.Tab.Connection?.Database!="sales")&&DateTime.UtcNow<navDeadline){Dispatcher.UIThread.RunJobs();Thread.Sleep(5);}
+        AwaitTask(Task.Delay(50));Dispatcher.UIThread.RunJobs();
+        var salesCatalogTab=vm.Tab!;
+        check(vm.Tab is {IsCatalogTab:true}&&vm.Tab.Connection?.Database=="sales"&&vm.Tabs.Count(t=>t.IsQueryTab)==queryTabsBefore,
+            "database context catalog action opens target catalog without spawning stray query tabs");
+        AwaitTask((Task)closeTabMethod.Invoke(window,[salesCatalogTab])!);Dispatcher.UIThread.RunJobs();
+
+        var refreshTreeMethod=typeof(MainWindow).GetMethod("RefreshConnectionsPreservingStateAsync",flags)!;
+        var tempConnection=new ObjectNode{Label=profile.Name,Profile=profile,IsConnection=true,Kind=ObjectNodeKind.Connection,Loaded=true,IsOpen=true,IsExpanded=true};
+        tempConnection.Children.Add(new ObjectNode{Label="warehouse",Profile=profile,Database="warehouse",Kind=ObjectNodeKind.Database,Loaded=true,IsOpen=true,IsExpanded=true});
+        vm.Nodes.Add(tempConnection);
+        try{
+            AwaitTask((Task)refreshTreeMethod.Invoke(window,null)!);Dispatcher.UIThread.RunJobs();
+            var keptDb=tempConnection.Children.FirstOrDefault(c=>c.Database=="warehouse");
+            var closedDb=tempConnection.Children.FirstOrDefault(c=>c.Database=="sales");
+            check(tempConnection.IsExpanded&&keptDb is {IsOpen:true,IsExpanded:true}&&closedDb is {IsOpen:false},$"refresh preserves expanded connection and open database state (connExpanded={tempConnection.IsExpanded}, states={string.Join(",",tempConnection.Children.Select(c=>$"{c.Database}:{c.IsOpen}/{c.IsExpanded}/{c.Loaded}"))}, status={vm.Status})");
+        }finally{vm.Nodes.Remove(tempConnection);Dispatcher.UIThread.RunJobs();}
+
+        factoryField.SetValue(vm,originalFactory);
+        var retainedTab=retainedQueryTab;
         var activate=typeof(MainWindow).GetMethod("TryUseTreeContext",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
         activate.Invoke(window,[new ObjectNode{Profile=profile,Database="sales"},true]);Dispatcher.UIThread.RunJobs();
         check(!ReferenceEquals(vm.Tab,retainedTab)&&retainedTab.Sql=="SELECT 'keep this draft'"&&retainedTab.Connection?.Database=="warehouse"&&vm.CurrentProfile?.Database=="sales","tree navigation preserves prior query and database in its original tab");
@@ -221,9 +276,10 @@ internal static class DatabaseFeatureChecks
     {
         public Task TestAsync(CancellationToken ct)=>Task.CompletedTask;
         public Task<IReadOnlyList<string>> DatabasesAsync(CancellationToken ct)=>Task.FromResult<IReadOnlyList<string>>(["sales","warehouse"]);
-        public Task<IReadOnlyList<DbObject>> ObjectsAsync(string db,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DbObject>>([]);
-        public Task<IReadOnlyList<ColumnInfo>> ColumnsAsync(DbObject table,CancellationToken ct)=>Task.FromResult<IReadOnlyList<ColumnInfo>>([]);
-        public Task<IReadOnlyList<IndexInfo>> IndexesAsync(DbObject table,CancellationToken ct)=>Task.FromResult<IReadOnlyList<IndexInfo>>([]);
+        public Task<IReadOnlyList<DbObject>> ObjectsAsync(string db,CancellationToken ct)=>Task.FromResult<IReadOnlyList<DbObject>>([new(db,"public","orders","表"),new(db,"audit","events","表")]);
+        public Task<IReadOnlyList<ColumnInfo>> ColumnsAsync(DbObject table,CancellationToken ct)=>Task.FromResult<IReadOnlyList<ColumnInfo>>([new("id","integer",false,true,"",""),new("name","text",true,false,"","名称",IsIdentity:true)]);
+        public Task<IReadOnlyList<IndexInfo>> IndexesAsync(DbObject table,CancellationToken ct)=>Task.FromResult<IReadOnlyList<IndexInfo>>([new("pk_events","id","主键")]);
+        public Task<string> DefinitionAsync(DbObject obj,CancellationToken ct)=>Task.FromResult($"CREATE TABLE {obj.Name} (id integer);");
         public Task<QueryResult> QueryAsync(string sql,int limit,CancellationToken ct){queries?.Add(sql);return Task.FromResult(new QueryResult(["database"],[new object?[]{profile.Database}],0,false));}
         public string Quote(string name)=>"\""+name.Replace("\"","\"\"")+"\"";
         public string Qualified(DbObject table)=>Quote(table.Schema)+"."+Quote(table.Name);

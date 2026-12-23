@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
         SqlEditor.TextChanged+=(_,_)=>{if(!_loading && _displayedTab is not null)_displayedTab.Sql=SqlEditor.Text;};
         _vm.ResultChanged+=ShowResult;
         _vm.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainViewModel.Busy))UpdateEditControls();if(e.PropertyName is nameof(MainViewModel.Busy) or nameof(MainViewModel.ConnectionStatus))UpdateConnectionControls();if(e.PropertyName==nameof(MainViewModel.HasTab))UpdateWorkspaceState();};
-        Closed+=(_,_)=>{_databaseRequest?.Cancel();_catalogCancellation?.Cancel();_vm.CancelObjectPaging();};
+        Closed+=(_,_)=>{_databaseRequest?.Cancel();foreach(var tab in _vm.Tabs)ReleaseCatalogTab(tab);_vm.CancelObjectPaging();};
         Results.RowEditEnded+=(_,_)=>UpdateEditControls();
         Results.LoadingRow+=(_,e)=>e.Row.Header=(_gridOwner is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0)+e.Row.Index+1;
         Results.SelectionChanged+=(_,_)=>ResultSelectionChanged();
@@ -67,9 +67,10 @@ public sealed partial class MainWindow : Window
         var expansion=TreeViewItem.IsExpandedProperty.Changed.AddClassHandler<TreeViewItem>(async(item,args)=>{
             if(item.DataContext is not ObjectNode node||!item.GetVisualAncestors().Contains(ObjectTree))return;
             node.IsExpanded=item.IsExpanded;
-            if(!item.IsExpanded)return;
+            if(!item.IsExpanded){if(node.IsDatabase)node.IsOpen=false;return;}
             if(node.IsLazyCategory){await _vm.EnsureLazyCategoryAsync(node);return;}
             if(!node.Loaded&&!_vm.Busy)await _vm.ExpandAsync(node);
+            if(node.IsDatabase)node.IsOpen=true;
         });
         Closed+=(_,_)=>expansion.Dispose();
         QueryTabs.AddHandler(DragDrop.DragOverEvent,TabsDragOver);
@@ -129,6 +130,8 @@ public sealed partial class MainWindow : Window
         if(!EditorPane.IsVisible){EditorWorkspaceGrid.RowDefinitions[2].Height=new GridLength(0);EditorWorkspaceGrid.RowDefinitions[3].Height=new GridLength(0);}
         RefreshShortcuts();ApplyShortcutLabels();
         SqlHighlighting.Apply(SqlEditor,_vm.CurrentProfile?.Kind??DatabaseKind.MySQL,_vm.Settings.Dark,_vm.Settings.HighlightCurrentLine);
+        if(StructureDdlEditor is not null&&_vm.Tab?.Connection is {} structureProfile)
+            SqlHighlighting.Apply(StructureDdlEditor,structureProfile.Kind,_vm.Settings.Dark,false);
     }
     private int Size => int.Parse((PageSize.SelectedItem as ComboBoxItem)?.Content?.ToString()??"100");
     private async void NewConnection(object? sender,RoutedEventArgs e)
@@ -147,9 +150,9 @@ public sealed partial class MainWindow : Window
     private void NewQuery(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy || !FlushGridEdits())return;
-        CloseCatalog();
         _vm.NewQuery();
         if(!EditorPane.IsVisible){ClearFocusState();SetEditorVisible(true);}
+        UpdateWorkspaceState();
         SqlEditor.Focus();
         SqlEditor.SelectAll();
     }
@@ -171,6 +174,8 @@ public sealed partial class MainWindow : Window
         if(!valid)Results.CancelEdit();
         _vm.Tabs.RemoveAt(index);
         if(active)_vm.Tab=_vm.Tabs.Count==0?null:_vm.Tabs[Math.Min(index,_vm.Tabs.Count-1)];
+        ReleaseCatalogTab(tab);ReleaseStructureTab(tab);
+        UpdateWorkspaceState();
     }
     private async void CloseOtherTabs(object? sender,RoutedEventArgs e)
     {
@@ -178,34 +183,43 @@ public sealed partial class MainWindow : Window
         if(_vm.Tab is not {} keep)return;
         var closing=_vm.Tabs.Where(t=>!ReferenceEquals(t,keep)).ToArray();
         if(closing.Any(HasLocalChanges)&&!await Confirm("其他查询页存在未保存脚本或未提交数据。确定关闭并放弃这些改动？","关闭其它页"))return;
-        foreach(var tab in closing)_vm.Tabs.Remove(tab);
+        foreach(var tab in closing){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);}
+        UpdateWorkspaceState();
     }
     private async void CloseAllTabs(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
         if(_vm.Tabs.Count==0)return;
         if((!FlushGridEdits()||_vm.Tabs.Any(HasLocalChanges))&&!await Confirm("部分查询页存在未保存脚本或未提交数据。确定全部关闭并放弃这些改动？","全部关闭"))return;
+        foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);ReleaseStructureTab(tab);}
         _vm.Tabs.Clear();_vm.Tab=null;
+        UpdateWorkspaceState();
     }
     private static bool HasLocalChanges(QueryTab tab)=>tab.IsDirty||tab.Edits is {} edits&&(edits.PendingCount>0||edits.CommitUncertain);
     private void ChangeTab(object? sender,SelectionChangedEventArgs e)
     {
         if(SqlEditor is null)return;
-        CloseCatalog();
         if(!FlushGridEdits()){_vm.Tab=_displayedTab;return;}
         CancelCompletion();
         CaptureTabState();
         _displayedTab=QueryTabs.SelectedItem as QueryTab;
         LoadEditor(_displayedTab);
         _vm.SelectTab(_displayedTab);
-        SetEditorVisible(ShouldShowEditor,remember:false);
+        UpdateWorkspaceState();
         if(_displayedTab is not null)QueryTabs.ScrollIntoView(_displayedTab);
+        _=RefreshDatabasePicker();
+    }
+    private bool _suppressConnectionSwitch;
+    private void SetConnectionContextSilently(ConnectionProfile profile)
+    {
+        _suppressConnectionSwitch=true;
+        try{_vm.Connection=profile;}finally{_suppressConnectionSwitch=false;}
+        SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(profile.Kind,_vm.Settings.Dark);
         _=RefreshDatabasePicker();
     }
     private void ChangeConnection(object? sender,SelectionChangedEventArgs e)
     {
-        if(_vm.Connection is null)return;
-        CloseCatalog();
+        if(_vm.Connection is null||_suppressConnectionSwitch)return;
         SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(_vm.Connection.Kind,_vm.Settings.Dark);
         if(_displayedTab is not null && _displayedTab.Connection?.Id!=_vm.Connection.Id){
             if(!FlushGridEdits() || _displayedTab.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain)){
@@ -243,7 +257,7 @@ public sealed partial class MainWindow : Window
         if(!string.IsNullOrWhiteSpace(sql)&&FlushGridEdits())await _vm.ExplainAsync(sql);
     }
     private async void ConnectDatabase(object? sender,RoutedEventArgs e){await _vm.ConnectAsync();await RefreshDatabasePicker(true);}
-    private void DisconnectDatabase(object? sender,RoutedEventArgs e){CloseCatalog();_databaseRequest?.Cancel();CancelCompletion();_vm.Disconnect();UpdateConnectionControls();}
+    private void DisconnectDatabase(object? sender,RoutedEventArgs e){_databaseRequest?.Cancel();CancelCompletion();_vm.Disconnect();UpdateConnectionControls();}
     private async void OpenChart(object? sender,RoutedEventArgs e)
     {
         if(_vm.Tab?.Result is not {Columns.Count:>0} result){_vm.Log("请先执行查询。");return;}
@@ -256,7 +270,13 @@ public sealed partial class MainWindow : Window
     }
     private async Task Run(bool selectionOnly=false)
     {
-        CloseCatalog();
+        if(_vm.Tab is {IsCatalogTab:true} or {IsStructureTab:true})
+        {
+            var ctx=_vm.CurrentProfile??_vm.Connection;
+            var queryTab=_vm.Tabs.FirstOrDefault(t=>t.IsQueryTab&&t.Connection?.Id==ctx?.Id&&t.Connection?.Database==ctx?.Database);
+            if(queryTab is not null)_vm.Tab=queryTab;else _vm.NewQuery(profile:ctx);
+            UpdateWorkspaceState();
+        }
         if(!EditorPane.IsVisible)SetEditorVisible(true);
         if(selectionOnly&&string.IsNullOrWhiteSpace(SqlEditor.SelectedText)){ReportSqlProblem("请先在编辑器中选中要执行的 SQL。");return;}
         var sql=selectionOnly?SqlEditor.SelectedText:SqlEditor.Text;
@@ -299,19 +319,44 @@ public sealed partial class MainWindow : Window
         if(ObjectTree.SelectedItem!=node)ObjectTree.SelectedItem=node;
         await OpenSelected();
     }
+    private async void DoubleTapNode(object? sender,TappedEventArgs e)
+    {
+        if(e.Source is Control source && source.GetVisualAncestors().Any(a=>a is Panel{Name:"PART_ExpandCollapseChevronContainer"}))return;
+        if(ItemAt<ObjectNode>(e.Source) is not {Kind:ObjectNodeKind.Connection or ObjectNodeKind.Database} node)return;
+        ObjectTree.SelectedItem=node;
+        await OpenSelected();
+        await ExpandTreeNodeAsync(node);
+    }
     private async void OpenNodeMenu(object? sender,RoutedEventArgs e)=>await OpenSelected();
     private async Task OpenSelected()
     {
         if(_vm.Busy || ObjectTree.SelectedItem is not ObjectNode node)return;
         if(node.IsSavedQuery){await OpenSavedQueryAsync(node);return;}
-        if(node.Object is null&&!TryUseTreeContext(node))return;
-        if(node.Object is null&&node.Database is null&&_vm.IsClosed(node.Profile)){_vm.Connection=node.Profile;await _vm.ConnectAsync();}
-        if(node.Database is {} database&&node.Object is null){try{if(!FlushGridEdits())return;_vm.Connection=node.Profile;if(_vm.CurrentProfile?.Database!=database)_vm.SelectDatabase(database);}catch(Exception ex){_vm.Log(ex.Message);return;}}
-        if(node.Object is not null){if(!FlushGridEdits())return;CloseCatalog();await _vm.OpenTableAsync(node,Size);}else await _vm.ExpandAsync(node);
-        await RefreshDatabasePicker();
-        if(node.Database is not null && node.Object is null)await ShowTableCatalog();
+        if(node.Object is null)
+        {
+            if(!TryBeginTreeAction())return;
+            SetConnectionContextSilently(node.Profile);
+            if(node.Database is null)
+            {
+                if(!_vm.IsOpen(node.Profile))await _vm.ConnectAsync();
+                if(_vm.IsOpen(node.Profile)&&!node.Loaded)await _vm.ExpandAsync(node);
+                if(node.Loaded)node.IsExpanded=true;
+                await RefreshDatabasePicker();
+                return;
+            }
+            if(!_vm.IsOpen(node.Profile))await _vm.ConnectAsync();
+            if(!_vm.IsOpen(node.Profile)){_vm.Log("请先打开连接。","Warn");return;}
+            if(!node.Loaded)await _vm.ExpandAsync(node);
+            if(!node.Loaded)return;
+            node.IsOpen=true;node.IsExpanded=true;
+            await RefreshDatabasePicker();
+            await ShowTableCatalogAsync(MainViewModel.CloneForDatabase(node.Profile,node.Database));
+            return;
+        }
+        if(!FlushGridEdits())return;
+        await _vm.OpenTableAsync(node,Size);
     }
-    private void RefreshTree(object? sender,RoutedEventArgs e)=>_vm.RebuildTree();
+    private async void RefreshTree(object? sender,RoutedEventArgs e)=>await RefreshConnectionsPreservingStateAsync();
     private void PrepareTreeItem(TreeViewItem? item)
     {
         if(item is null)return;
@@ -338,7 +383,6 @@ public sealed partial class MainWindow : Window
         SyncPageControls();
         ResultPicker.IsVisible=_vm.Tab?.ResultSets.Count>1;
         ResultCaption.IsVisible=!ResultPicker.IsVisible;
-        ActiveMode.Content=_vm.Tab?.IsTableTab==true?"表数据":"SQL 查询";
         ResultCaption.Text=_vm.Tab?.Table is {} table ? table.ToString()+(_vm.Tab.Edits is null?" · 只读":"") : "查询结果";
         ToolTip.SetTip(ResultCaption,_vm.Tab?.IsTableTab==true?"点击列名按整表升序、降序或恢复默认排序":"点击列名对已加载的结果排序");
         CopyUpdateMenu.IsEnabled=_vm.Tab is {IsTableTab:true,Edits:not null};
@@ -463,23 +507,7 @@ public sealed partial class MainWindow : Window
     private async void ViewStructure(object? sender,RoutedEventArgs e)
     {
         if(ObjectTree.SelectedItem is not ObjectNode{Object:{} obj} node)return;
-        await ShowTableStructure(node.Profile,obj);
-    }
-    private async Task ShowTableStructure(ConnectionProfile profile,DbObject obj)
-    {
-        await _vm.Guard(async ct=>{
-            await using var provider=DbProviderFactory.Create(MainViewModel.CloneForDatabase(profile,obj.Database));
-            var columns=await provider.ColumnsAsync(obj,ct);var indexes=await provider.IndexesAsync(obj,ct);
-            var grid=new DataGrid{ItemsSource=columns,AutoGenerateColumns=true,IsReadOnly=true};
-            var indexGrid=new DataGrid{ItemsSource=indexes,AutoGenerateColumns=true,IsReadOnly=true};
-            var definition=SqlTools.FormatDdl(await provider.DefinitionAsync(obj,ct));
-            var ddl=new TextBox{Text=definition,IsReadOnly=true,AcceptsReturn=true,TextWrapping=Avalonia.Media.TextWrapping.Wrap,FontFamily="Cascadia Code,Consolas,monospace"};
-            var tabs=new TabControl{ItemsSource=new[]{new TabItem{Header="字段与标签",Content=grid},new TabItem{Header="索引",Content=indexGrid},new TabItem{Header="建表语句",Content=ddl}}};
-            var window=DialogUi.Dialog("表结构 · "+obj,980,620);
-            var body=new Border{Padding=new Thickness(24,16),Child=tabs};
-            window.Content=DialogUi.Shell("表结构",obj.ToString(),body,DialogUi.Footer(null,DialogUi.Secondary("关闭",()=>window.Close(),88)));
-            await window.ShowDialog(this);
-        });
+        await OpenStructureTabAsync(node.Profile,obj);
     }
     private async void GenerateSelect(object? sender,RoutedEventArgs e)=>await Generate("select");
     private async void GenerateInsert(object? sender,RoutedEventArgs e)=>await Generate("insert");
@@ -605,7 +633,6 @@ public sealed partial class MainWindow : Window
     {
         _dragStart=e.GetPosition(QueryTabs);_dragTab=ItemAt<QueryTab>(e.Source);
         if(_dragTab is {} middle&&e.GetCurrentPoint(QueryTabs).Properties.IsMiddleButtonPressed){e.Handled=true;_=CloseTabAsync(middle);return;}
-        if(_dragTab is not null&&e.GetCurrentPoint(QueryTabs).Properties.IsLeftButtonPressed)CloseCatalog();
     }
     private async void TabsPointerMoved(object? sender,PointerEventArgs e)
     {

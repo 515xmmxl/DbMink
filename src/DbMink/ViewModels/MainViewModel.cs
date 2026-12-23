@@ -9,6 +9,7 @@ public sealed partial class MainViewModel : Observable
 {
     private readonly Func<ConnectionProfile,IDbProvider> _createProvider;
     public MainViewModel(Func<ConnectionProfile,IDbProvider>? providerFactory=null)=>_createProvider=providerFactory??DbProviderFactory.Create;
+    internal IDbProvider CreateProvider(ConnectionProfile profile)=>_createProvider(profile);
     public WorkspaceStore Store { get; } = new();
     public ObservableCollection<ConnectionProfile> Connections { get; } = [];
     public ObservableCollection<string> Groups { get; } = [];
@@ -91,7 +92,7 @@ public sealed partial class MainViewModel : Observable
                 foreach(var column in columns)node.Children.Add(new(){Label=$"{(column.IsTag?"标签":column.PrimaryKey?"主键":"字段")}  {column.Name} : {column.Type}",Profile=node.Profile,Database=node.Database,Kind=ObjectNodeKind.Column,Loaded=true});
             } else if(node.Database is null) {
                 var databases = await provider.DatabasesAsync(ct); node.Children.Clear();
-                foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(new ObjectNode { Label="双击加载对象",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true }); node.Children.Add(child); }
+                foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(new ObjectNode { Label="展开或右键打开",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true }); node.Children.Add(child); }
             } else if(provider is IPagedObjectProvider paged && node.Profile.Kind==DatabaseKind.TDengine) {
                 await BuildObjectSkeletonAsync(node,paged,ct);
             } else {
@@ -108,7 +109,7 @@ public sealed partial class MainViewModel : Observable
                 }
                 node.Children.Add(CreateSavedQueryFolderNode(node));
             }
-            node.Loaded=true;Connected(node.Profile); Log($"已加载 {node.Label}");
+            node.Loaded=true;if(node.IsDatabase){node.IsOpen=true;node.IsExpanded=true;}Connected(node.Profile); Log($"已加载 {node.Label}");
         } catch { node.Children.Clear(); throw; }
     });
     public static ConnectionProfile CloneForDatabase(ConnectionProfile profile,string? database)

@@ -82,7 +82,8 @@ public sealed partial class MainWindow
             AddTask("连接信息",()=>ShowConnectionInfoAsync(node));
             AddTask("刷新",()=>RefreshTreeNodeAsync(node),idle&&open);
         }else if(node.IsDatabase){
-            AddTask("关闭数据库",()=>CloseDatabaseAsync(node),idle&&open);
+            bool dbOpen=node.IsOpen;
+            AddTask(dbOpen?"关闭数据库":"打开数据库",()=>dbOpen?CloseDatabaseAsync(node):OpenDatabaseNodeAsync(node),idle&&open);
             AddTask("编辑数据库",()=>EditDatabaseAsync(node),idle&&open);
             Add("新建数据库",CreateDatabase,idle&&open,true);
             AddTask("删除数据库",()=>DropDatabaseAsync(node),idle&&open);
@@ -91,8 +92,7 @@ public sealed partial class MainWindow
             AddTask("运行 SQL 文件",()=>RunSqlFileAsync(node),idle&&open);
             items.Add(BuildDumpMenu(node,dumpable));
             Separator();
-            Add("打开 / 加载对象",OpenNodeMenu,idle&&open);
-            Add("查看表列表",async(_,_)=>await ShowTableCatalog(),idle&&open,true);
+            Add("查看表列表",async(_,_)=>await ShowTableCatalogAsync(MenuProfile(node)),idle&&open);
             AddTask("新建表",()=>CreateTableForContextAsync(node),idle&&open);
             AddTask("导入向导",()=>OpenDatabaseToolsTab(6,node),idle&&open);
             AddTask("导出向导",()=>OpenDatabaseToolsTab(5,node),idle&&open);
@@ -129,10 +129,10 @@ public sealed partial class MainWindow
             Add(browsable?"打开数据":"打开对象",OpenNodeMenu,idle&&open);
             if(browsable){
                 if(table)AddTask("设计表",()=>DesignTableAsync(node),idle&&open);
-                Add("查看表结构与建表语句",ViewStructure,idle&&open);
+                Add("表结构",ViewStructure,idle&&open);
                 Separator();
                 if(table)AddTask("新建表",()=>CreateTableForContextAsync(node),idle&&open);
-                AddTask("删除表",()=>DropTableAsync(MenuProfile(node),obj),idle&&open);
+                AddTask(table?"删除表":"删除视图",()=>DropTableAsync(MenuProfile(node),obj),idle&&open);
                 if(table){
                     AddTask("清空表",()=>ClearTableAsync(node,false),idle&&open);
                     AddTask("截断表",()=>ClearTableAsync(node,true),idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine);

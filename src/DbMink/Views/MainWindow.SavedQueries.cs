@@ -24,8 +24,7 @@ public sealed partial class MainWindow
     }
     private void OpenSavedQuery(ConnectionProfile profile,string database,SavedQuery query)
     {
-        CloseCatalog();
-        _vm.Connection=profile;
+        SetConnectionContextSilently(profile);
         var existing=_vm.Tabs.FirstOrDefault(t=>t.SavedQueryId==query.Id);
         if(existing is not null)_vm.Tab=existing;
         else{
@@ -35,6 +34,7 @@ public sealed partial class MainWindow
             tab.Title=query.Name;tab.SavedSql=query.Sql;tab.SavedQueryId=query.Id;
         }
         if(!EditorPane.IsVisible){ClearFocusState();SetEditorVisible(true);}
+        UpdateWorkspaceState();
         SqlEditor.Focus();
         _vm.Log("已打开保存的查询 · "+query.Name);
     }

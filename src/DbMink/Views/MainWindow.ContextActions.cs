@@ -221,6 +221,16 @@ public sealed partial class MainWindow
             });
         }catch(Exception ex){_vm.Log(ex.Message,"Error");}
     }
+    private async Task OpenDatabaseNodeAsync(ObjectNode node)
+    {
+        if(node.Database is not {} database)return;
+        if(!TryBeginTreeAction())return;
+        if(_vm.IsClosed(node.Profile)){_vm.Log("请先打开连接再打开数据库。","Warn");return;}
+        if(!node.Loaded)await _vm.ExpandAsync(node);
+        if(!node.Loaded)return;
+        node.IsOpen=true;node.IsExpanded=true;
+        _vm.Log("已打开数据库 "+database);
+    }
     private async Task CloseDatabaseAsync(ObjectNode node)
     {
         if(node.Database is not {} database)return;
@@ -232,8 +242,8 @@ public sealed partial class MainWindow
                 await RefreshDatabasePicker();
             }
         }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
-        node.Loaded=false;node.Children.Clear();
-        node.Children.Add(new ObjectNode{Label="双击加载对象",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
+        node.Loaded=false;node.IsOpen=false;node.IsExpanded=false;node.Children.Clear();
+        node.Children.Add(new ObjectNode{Label="展开或右键打开",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
         _vm.Log("已关闭数据库 "+database);
     }
     private async Task EditDatabaseAsync(ObjectNode node)

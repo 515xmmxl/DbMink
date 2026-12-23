@@ -9,7 +9,7 @@ public sealed partial class MainWindow
     private GridLength _expandedEditorHeight=new(2,GridUnitType.Star);
     private GridLength _expandedResultsHeight=new(3,GridUnitType.Star);
     private (bool Sidebar,bool Logs)? _focusLayout;
-    private bool ShouldShowEditor=>_focusLayout is null && _vm.Tab is {} tab && (tab.EditorVisible??tab.IsQueryTab);
+    private bool ShouldShowEditor=>_focusLayout is null && _vm.Tab is {} tab && !tab.IsCatalogTab && !tab.IsStructureTab && (tab.EditorVisible??tab.IsQueryTab);
     private void SetSidebarVisible(bool visible)
     {
         if(!visible && SidebarPanel.IsVisible && WorkspaceGrid.ColumnDefinitions[0].ActualWidth>0)
@@ -37,18 +37,26 @@ public sealed partial class MainWindow
     private void UpdateWorkspaceState()
     {
         bool hasTab=_vm.HasTab;
-        ConnectionBar.IsVisible=hasTab;
+        bool catalog=_vm.Tab?.IsCatalogTab==true;
+        bool structure=_vm.Tab?.IsStructureTab==true;
+        ConnectionBar.IsVisible=hasTab&&!catalog&&!structure;
         QueryBar.IsVisible=hasTab;
-        ResultsPane.IsVisible=hasTab;
-        StartPanel.IsVisible=!hasTab&&!TableCatalogPanel.IsVisible;
+        ResultsPane.IsVisible=hasTab&&!catalog&&!structure;
+        TableCatalogPanel.IsVisible=catalog;
+        TableStructurePanel.IsVisible=structure;
+        StartPanel.IsVisible=!hasTab;
         TaskLogPanel.IsVisible=_focusLayout is null && (hasTab||TaskLogPanel.IsExpanded);
         SetEditorVisible(ShouldShowEditor,remember:false);
+        if(catalog)ApplyCatalogTabToPanel(_vm.Tab!);
+        if(structure)ApplyStructureTabToPanel(_vm.Tab!);
+        UpdatePageActions();
         UpdateEditControls();
     }
     private void ClearFocusState()
     {
         if(_focusLayout is not {} previous)return;
         _focusLayout=null;
+        FocusModeButton.IsVisible=false;
         FocusModeLabel.Text="专注";
         SetSidebarVisible(previous.Sidebar);
         SetEditorVisible(ShouldShowEditor,remember:false);
@@ -78,6 +86,7 @@ public sealed partial class MainWindow
             SetEditorVisible(false,remember:false);
             TaskLogPanel.IsExpanded=false;
             TaskLogPanel.IsVisible=false;
+            FocusModeButton.IsVisible=true;
             FocusModeLabel.Text="退出专注";
         }
     }

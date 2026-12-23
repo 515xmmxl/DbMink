@@ -78,8 +78,11 @@ public sealed class QueryTab : Observable
     public string ContextLabel=>Connection is null?"尚未选择连接":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}";
     private DbObject? _table;
     public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));}} }
-    public bool IsTableTab => Table is not null;
-    public bool IsQueryTab => Table is null;
+    public bool IsCatalogTab { get; init; }
+    public DbObject? StructureObject { get; init; }
+    public bool IsStructureTab => StructureObject is not null;
+    public bool IsTableTab => Table is not null && !IsCatalogTab && !IsStructureTab;
+    public bool IsQueryTab => Table is null && !IsCatalogTab && !IsStructureTab;
     public IReadOnlyList<ColumnInfo>? TableColumns { get; set; }
     public IReadOnlyList<int>? PreviewColumns { get; set; }
     public int Page { get; set; }
@@ -137,7 +140,8 @@ public sealed class ObjectNode : Observable
     private bool _isOpen;
     public bool IsOpen { get=>_isOpen; set {if(Set(ref _isOpen,value)){Changed(nameof(StatusColor));Changed(nameof(StatusTip));}} }
     public string StatusColor => IsOpen ? "#2FA84F" : "#A6ACB6";
-    public string StatusTip => IsOpen ? "已连接" : "未连接";
+    public string StatusTip => IsDatabase ? (IsOpen ? "已打开" : "已关闭") : (IsOpen ? "已连接" : "未连接");
+    public bool ShowStatus => IsConnection || IsDatabase;
     private bool _visible = true;
     public bool Visible { get => _visible; set => Set(ref _visible,value); }
     private string _label="";

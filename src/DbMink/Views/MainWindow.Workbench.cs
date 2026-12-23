@@ -34,10 +34,12 @@ public sealed partial class MainWindow
 
     private void UpdatePageActions()
     {
-        bool catalog=TableCatalogPanel.IsVisible;
-        bool table=_vm.Tab?.IsTableTab==true && !EditorPane.IsVisible;
-        QueryActions.IsVisible=!catalog && !table;
-        TableActions.IsVisible=!catalog && table;
+        bool catalog=_vm.Tab?.IsCatalogTab==true;
+        bool structure=_vm.Tab?.IsStructureTab==true;
+        bool aux=catalog||structure;
+        bool table=_vm.Tab?.IsTableTab==true && !EditorPane.IsVisible && !aux;
+        QueryActions.IsVisible=!aux && !table;
+        TableActions.IsVisible=table;
         StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
         ChartButton.IsEnabled=ExportResultButton.IsEnabled=!catalog && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
@@ -48,7 +50,7 @@ public sealed partial class MainWindow
 
     private void UpdatePosition()
     {
-        if(!_vm.HasTab || TableCatalogPanel.IsVisible){PositionStatus.Text="";return;}
+        if(!_vm.HasTab || _vm.Tab?.IsCatalogTab==true || _vm.Tab?.IsStructureTab==true){PositionStatus.Text="";return;}
         if(EditorPane.IsVisible && !Results.IsKeyboardFocusWithin){
             var caret=SqlEditor.TextArea.Caret;
             PositionStatus.Text=$"行 {caret.Line}　列 {caret.Column}";
@@ -61,9 +63,8 @@ public sealed partial class MainWindow
     private async void ActiveTableStructure(object? sender,RoutedEventArgs e)
     {
         if(_vm.Tab is {Table:{} table, Connection:{} profile} && !_vm.IsClosed(profile) && FlushGridEdits())
-            await ShowTableStructure(profile,table);
+            await OpenStructureTabAsync(profile,table);
     }
-    private void FocusFilter(object? sender,RoutedEventArgs e)=>FocusWhereFilter();
 
     private void SizeColumns(object? sender,RoutedEventArgs e)
     {
@@ -117,8 +118,8 @@ public sealed partial class MainWindow
     {
         if(tab is null || _vm.Busy || !_vm.Tabs.Contains(tab) || !FlushGridEdits())return;
         AllTabsButton.Flyout?.Hide();
-        CloseCatalog();
         _vm.Tab=tab;
+        UpdateWorkspaceState();
         if(EditorPane.IsVisible)SqlEditor.Focus();else Results.Focus();
     }
 }
