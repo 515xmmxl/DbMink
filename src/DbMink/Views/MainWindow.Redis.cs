@@ -338,6 +338,8 @@ public sealed partial class MainWindow
                 _vm.ToggleRedisGroup(tab, groupName);
                 _renderingRedisBrowser = true;
                 try { RedisKeyList.SelectedItem = FindItemForKey(state); } finally { _renderingRedisBrowser = false; }
+                if (state.KeyItems.FirstOrDefault(i => i.IsGroup && i.GroupName == groupName) is { } groupHeader)
+                    RedisKeyList.ScrollIntoView(groupHeader);
             });
             return;
         }

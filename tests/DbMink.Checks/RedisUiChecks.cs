@@ -190,19 +190,24 @@ internal static class RedisUiChecks
         draftDialog = window.OwnedWindows.LastOrDefault(w => w.IsVisible);
         if (draftDialog is not null) { ClickDialogButton(draftDialog, "放弃修改"); Pump(120); }
 
-        // 选中分组行可收起/展开，且不会因同步重建 ItemsSource 触发 SelectionModel 崩溃
-        var userGroup = list.ItemsSource!.Cast<RedisKeyListItem>().FirstOrDefault(i => i.IsGroup && i.GroupName == "user");
-        list.SelectedItem = userGroup;
+        // 分组行点击切换展开/收起与手风琴互斥，且不会因同步重建 ItemsSource 触发 SelectionModel 崩溃
+        if (vm.GetRedisBrowser(tab).ExpandedGroup == "user") vm.ToggleRedisGroup(tab, "user");
+        Pump(50);
+        RedisKeyListItem GroupRow(string name) => list.ItemsSource!.Cast<RedisKeyListItem>().First(i => i.IsGroup && i.GroupName == name);
+        bool UserKeysVisible() => list.ItemsSource!.Cast<RedisKeyListItem>().Any(i => !i.IsGroup && i.Label.StartsWith("user:"));
+        list.SelectedItem = GroupRow("user");
         Pump(300);
-        check(userGroup is not null && vm.GetRedisBrowser(tab).CollapsedGroups.Contains("user")
-            && !list.ItemsSource!.Cast<RedisKeyListItem>().Any(i => !i.IsGroup && i.Label.StartsWith("user:")),
-            "selecting a group row collapses its keys without crashing");
-        userGroup = list.ItemsSource!.Cast<RedisKeyListItem>().First(i => i.IsGroup && i.GroupName == "user");
-        list.SelectedItem = userGroup;
+        check(vm.GetRedisBrowser(tab).ExpandedGroup == "user" && UserKeysVisible(),
+            "selecting a collapsed group row expands its keys without crashing");
+        var otherGroupName = list.ItemsSource!.Cast<RedisKeyListItem>().First(i => i.IsGroup && i.GroupName != "user").GroupName;
+        list.SelectedItem = GroupRow(otherGroupName);
         Pump(300);
-        check(!vm.GetRedisBrowser(tab).CollapsedGroups.Contains("user")
-            && list.ItemsSource!.Cast<RedisKeyListItem>().Any(i => !i.IsGroup && i.Label.StartsWith("user:")),
-            "selecting the collapsed group row again expands its keys");
+        check(vm.GetRedisBrowser(tab).ExpandedGroup == otherGroupName && !UserKeysVisible(),
+            "expanding another group collapses the previously expanded group");
+        list.SelectedItem = GroupRow(otherGroupName);
+        Pump(300);
+        check(vm.GetRedisBrowser(tab).ExpandedGroup is null,
+            "selecting the expanded group row again collapses it");
 
         // 关闭标签清理面板显示
         typeof(MainWindow).GetMethod("CloseTabAsync", flags)!.Invoke(window, [tab]);
@@ -217,7 +222,18 @@ internal static class RedisUiChecks
 
     private static string RedisKeyCodecText(RedisKeyEntry k) => k.DisplayKey;
     private static RedisKeyListItem? FindItemByKey(ListBox list, string key)
-        => list.ItemsSource!.Cast<RedisKeyListItem>().FirstOrDefault(i => i.Entry is { } e && Encoding.UTF8.GetString(e.KeyBytes) == key);
+    {
+        var item = list.ItemsSource!.Cast<RedisKeyListItem>().FirstOrDefault(i => i.Entry is { } e && Encoding.UTF8.GetString(e.KeyBytes) == key);
+        // 分组默认收起时，测试定位组内子项前先展开其所属前缀组
+        int sep = key.IndexOf(':');
+        if (item is null && sep > 0 && list.DataContext is MainViewModel vm && vm.Tab is { IsRedisBrowserTab: true } tab
+            && vm.GetRedisBrowser(tab).KeyItems.Any(i => i.IsGroup && i.GroupName == key[..sep]))
+        {
+            vm.ToggleRedisGroup(tab, key[..sep]);
+            item = list.ItemsSource!.Cast<RedisKeyListItem>().FirstOrDefault(i => i.Entry is { } e && Encoding.UTF8.GetString(e.KeyBytes) == key);
+        }
+        return item;
+    }
 
     private static void SelectKeyByName(ListBox list, string name)
     {

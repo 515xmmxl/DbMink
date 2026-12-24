@@ -266,7 +266,7 @@ public sealed partial class MainViewModel
 
         foreach (var group in withGroup.GroupBy(g => g.Prefix).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
-            bool expanded = !state.CollapsedGroups.Contains(group.Key);
+            bool expanded = state.ExpandedGroup == group.Key;
             state.KeyItems.Add(new RedisKeyListItem
             {
                 IsGroup = true,
@@ -295,7 +295,7 @@ public sealed partial class MainViewModel
     public void ToggleRedisGroup(QueryTab tab, string groupName)
     {
         var state = GetRedisBrowser(tab);
-        if (!state.CollapsedGroups.Add(groupName)) state.CollapsedGroups.Remove(groupName);
+        state.ExpandedGroup = state.ExpandedGroup == groupName ? null : groupName;
         RebuildRedisKeyItems(tab);
     }
 

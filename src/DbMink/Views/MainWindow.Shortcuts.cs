@@ -68,7 +68,13 @@ public sealed partial class MainWindow
         ToolTip.SetTip(SettingsButton,ShortcutTip("设置","tools.settings"));
         ToolTip.SetTip(ChartButton,ShortcutTip("图表","tools.chart"));
         ToolTip.SetTip(FilterTableButton,ShortcutTip("展开或收起整表筛选","data.filter"));
-        ToolTip.SetTip(RefreshPageButton,ShortcutTip("刷新当前页","view.refresh"));
+        ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
+        ToolTip.SetTip(AddRowButton,ShortcutTip("新增行","data.addRow"));
+        ToolTip.SetTip(DeleteRowButton,ShortcutTip("删除选中行","data.deleteRow"));
+        ToolTip.SetTip(CommitEditsButton,ShortcutTip("提交变更","data.commit"));
+        ToolTip.SetTip(RevertEditsButton,ShortcutTip("撤销变更","data.revert"));
+        SetGesture(ResultViewCellMenuItem,"data.viewCell");
+        SetGesture(ResultCopyRowMenuItem,"data.copyRow");
         StartRunKey.Text=ShortcutTip("运行全部","query.execute");
         StartSaveKey.Text=ShortcutTip("保存脚本","query.save");
         StartRefreshKey.Text=ShortcutTip("刷新","view.refresh");
@@ -87,6 +93,15 @@ public sealed partial class MainWindow
     }
 
     private void SetGesture(MenuItem item,string actionId)=>item.InputGesture=ShortcutGesture(actionId);
+    // 与 RefreshCurrent 的实际分支保持一致，避免“刷新当前页”在不同标签下产生歧义
+    private string RefreshActionTip()=>_vm.Tab switch
+    {
+        {IsCatalogTab:true}=>ShortcutTip("重新加载表列表","view.refresh"),
+        {IsStructureTab:true}=>ShortcutTip("重新加载表结构","view.refresh"),
+        {IsTableTab:true}=>ShortcutTip("重新加载表数据","view.refresh"),
+        _=>ShortcutTip("刷新连接与对象树","view.refresh")
+    };
+
     private string ShortcutTip(string title,string actionId)
     {
         var text=ShortcutCatalog.Describe(ShortcutCatalog.EffectiveText(_vm.Settings,actionId));

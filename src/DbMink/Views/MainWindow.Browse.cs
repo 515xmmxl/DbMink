@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     {
         var tab=_vm.Tab;
         BrowseBar.IsVisible=tab?.IsTableTab==true;
-        PaginationBar.IsVisible=BrowseBar.IsVisible;
+        PaginationControls.IsVisible=BrowseBar.IsVisible;
         SyncTableFilter(tab);
         if(tab?.Table is null)return;
         _syncingPage=true;

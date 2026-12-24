@@ -86,9 +86,9 @@ public sealed partial class MainWindow
         ResultPicker.IsEnabled=!_vm.Busy;QueryTabs.IsEnabled=!_vm.Busy;ConnectionPicker.IsEnabled=!_vm.Busy;
         bool browse=!_vm.Busy && _vm.Tab?.Table is not null && _vm.Tab.Connection is {} profile && !_vm.IsClosed(profile);
         BrowseBar.IsVisible=_vm.Tab?.IsTableTab==true;
-        PaginationBar.IsVisible=BrowseBar.IsVisible;
+        PaginationControls.IsVisible=BrowseBar.IsVisible;
         BrowseBar.IsEnabled=browse;
-        PaginationBar.IsEnabled=browse;
+        PaginationControls.IsEnabled=browse;
         RefreshPageButton.IsEnabled=browse;PageSize.IsEnabled=browse;
         FirstPageButton.IsEnabled=browse&&_vm.Tab!.Page>0;
         PreviousPageButton.IsEnabled=browse&&_vm.Tab!.Page>0;

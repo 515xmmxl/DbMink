@@ -16,7 +16,11 @@ public sealed partial class MainWindow
         SqlEditor.TextChanged+=(_,_)=>UpdateMenuState();
         WhereFilter.TextChanging+=(_,_)=>UpdateFilterSummary();
         WorkspaceGrid.ColumnDefinitions[0].MaxWidth=500;
-        EditorWorkspaceGrid.SizeChanged+=(_,e)=>EditorWorkspaceGrid.Classes.Set("compact",e.NewSize.Width<680);
+        EditorWorkspaceGrid.SizeChanged+=(_,e)=>
+        {
+            EditorWorkspaceGrid.Classes.Set("compact",e.NewSize.Width<680);
+            ApplyConnectionBarDensity(e.NewSize.Width);
+        };
         _vm.Nodes.CollectionChanged+=(_,_)=>{if(ObjectSearchPanel.IsVisible)UpdateObjectMatches();};
         _vm.PropertyChanged+=(_,e)=>{
             if(e.PropertyName==nameof(_vm.Busy) && !_vm.Busy && ObjectSearchPanel.IsVisible)UpdateObjectMatches();
@@ -32,6 +36,40 @@ public sealed partial class MainWindow
         },RoutingStrategies.Tunnel);
     }
 
+    private bool? _connectionBarNarrow;
+
+    // 宽屏单排承载全部动作；工作区过窄时折成两行，保证连接、库与结果搜索不被挤压
+    private void ApplyConnectionBarDensity(double workspaceWidth)
+    {
+        ConnectionBar.Classes.Set("toolbarCompact",workspaceWidth<1040);
+        bool narrow=workspaceWidth<820;
+        ConnectionBar.Classes.Set("toolbarNarrow",narrow);
+        if(_connectionBarNarrow==narrow)return;
+        _connectionBarNarrow=narrow;
+        if(narrow)
+        {
+            ConnectionBarGrid.RowDefinitions=new RowDefinitions("Auto,Auto");
+            ConnectionBarGrid.ColumnDefinitions=new ColumnDefinitions("Auto,Auto,*,Auto");
+            Grid.SetRow(ContextPanel,0);Grid.SetColumn(ContextPanel,0);
+            Grid.SetRow(ActionsPanel,0);Grid.SetColumn(ActionsPanel,1);
+            Grid.SetRow(ResultToolsPanel,0);Grid.SetColumn(ResultToolsPanel,3);
+            Grid.SetRow(EditToolbar,1);Grid.SetColumn(EditToolbar,0);Grid.SetColumnSpan(EditToolbar,4);
+            EditToolbar.Margin=new Avalonia.Thickness(0,4,0,0);
+            EditToolbarDivider.IsVisible=false;
+            UpdateFilterSummary();
+            return;
+        }
+        ConnectionBarGrid.RowDefinitions=new RowDefinitions("Auto");
+        ConnectionBarGrid.ColumnDefinitions=new ColumnDefinitions("Auto,Auto,Auto,*,Auto");
+        Grid.SetRow(ContextPanel,0);Grid.SetColumn(ContextPanel,0);
+        Grid.SetRow(ActionsPanel,0);Grid.SetColumn(ActionsPanel,1);
+        Grid.SetRow(EditToolbar,0);Grid.SetColumn(EditToolbar,2);Grid.SetColumnSpan(EditToolbar,1);
+        Grid.SetRow(ResultToolsPanel,0);Grid.SetColumn(ResultToolsPanel,4);
+        EditToolbar.Margin=new Avalonia.Thickness(4,0,0,0);
+        EditToolbarDivider.IsVisible=true;
+        UpdateFilterSummary();
+    }
+
     private void UpdatePageActions()
     {
         bool catalog=_vm.Tab?.IsCatalogTab==true;
@@ -42,6 +80,7 @@ public sealed partial class MainWindow
         QueryActions.IsVisible=!aux && !table;
         TableActions.IsVisible=table;
         StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
+        ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
         ChartButton.IsEnabled=ExportResultButton.IsEnabled=!aux && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
         ColumnSizeButton.IsEnabled=!_vm.Busy && Results.Columns.Count>0;

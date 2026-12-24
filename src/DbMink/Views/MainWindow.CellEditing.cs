@@ -133,6 +133,11 @@ public sealed partial class MainWindow
 
     private async void SetCellValue(object? sender,RoutedEventArgs e)=>await ShowSetValueDialogAsync();
 
+    // 工具栏“批量”下拉中的按钮在 Flyout 内，点击后先收起菜单再执行原动作
+    private void BatchSetValueClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();SetCellValue(sender,e);}
+    private void BatchSetNullClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();SetCellNull(sender,e);}
+    private void BatchFillDownClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();FillDown(sender,e);}
+
     private async Task ShowSetValueDialogAsync()
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
@@ -341,6 +346,7 @@ public sealed partial class MainWindow
         SetCellValueButton.IsEnabled=canEdit && hasCells;
         FillDownButton.IsEnabled=canEdit && hasCells;
         CommitEditsButton.IsEnabled=writable;
+        CommitEditsButton.Classes.Set("primary",session is {PendingCount:>0});
         RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
         UpdateEditStatus();
     }
@@ -356,7 +362,7 @@ public sealed partial class MainWindow
         }
         if(session is null)
         {
-            EditStatus.Text="只读 · 从对象树打开有主键的关系表可编辑";
+            EditStatus.Text=_vm.Tab?.IsTableTab==true?"只读 · 从对象树打开有主键的关系表可编辑":"只读结果";
             return;
         }
         if(session.CommitUncertain)

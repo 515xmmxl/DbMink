@@ -442,9 +442,6 @@ public sealed partial class MainWindow : Window
         _gridOwner=_vm.Tab;
         SyncPageControls();
         ResultPicker.IsVisible=_vm.Tab?.ResultSets.Count>1;
-        ResultCaption.IsVisible=!ResultPicker.IsVisible;
-        ResultCaption.Text=_vm.Tab?.Table is {} table ? table.ToString()+(_vm.Tab.Edits is null?" · 只读":"") : "查询结果";
-        ToolTip.SetTip(ResultCaption,_vm.Tab?.IsTableTab==true?"点击列名按整表升序、降序或恢复默认排序":"点击列名对已加载的结果排序");
         CopyUpdateMenu.IsEnabled=_vm.Tab is {IsTableTab:true,Edits:not null};
         _loadingResults=true;
         ResultPicker.ItemsSource=_vm.Tab?.ResultSets.Select((r,i)=>$"结果 {i+1} · {r.Rows.Count} 行").ToArray();

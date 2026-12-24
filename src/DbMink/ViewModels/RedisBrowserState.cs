@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using DbMink.Models;
 using DbMink.Providers;
 using DbMink.Services;
@@ -14,6 +15,7 @@ public sealed class RedisKeyListItem
     public string Label { get; init; } = "";
     public string TypeLabel { get; init; } = "";
     public string Indent { get; init; } = "";
+    public FontWeight FontWeight => IsGroup ? FontWeight.SemiBold : FontWeight.Normal;
     public RedisKeyEntry? Entry { get; init; }
     public override string ToString() => Label;
 }
@@ -62,7 +64,7 @@ public sealed class RedisBrowserState
     public string KeyCountText { get; set; } = "尚未加载";
     public string StatusMessage { get; set; } = "";
     public List<RedisKeyEntry> LoadedKeys { get; } = new();
-    public HashSet<string> CollapsedGroups { get; } = new(StringComparer.Ordinal);
+    public string? ExpandedGroup { get; set; }
     public ObservableCollection<RedisKeyListItem> KeyItems { get; } = new();
 
     public RedisKeyEntry? SelectedKey { get; set; }

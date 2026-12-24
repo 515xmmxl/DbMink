@@ -94,9 +94,12 @@ internal static class RedisBrowserChecks
         st.Pattern = "user:*";
         Wait(vm.LoadRedisKeysAsync(tab1!, reset: true));
         vm.RebuildRedisKeyItems(tab1);
-        check(st.KeyItems.Any(i => i.IsGroup && i.GroupName == "user"), "colon delimiter groups loaded keys under group headers");
+        check(st.KeyItems.Any(i => i.IsGroup && i.GroupName == "user") && !st.KeyItems.Any(i => !i.IsGroup && i.Label.StartsWith("user:")),
+            "colon delimiter groups start collapsed showing only group headers");
         vm.ToggleRedisGroup(tab1, "user");
-        check(!st.KeyItems.Any(i => !i.IsGroup && i.Label.StartsWith("user:")), "collapsing group hides its child keys");
+        check(st.ExpandedGroup == "user" && st.KeyItems.Any(i => !i.IsGroup && i.Label.StartsWith("user:")), "expanding group shows its child keys");
+        vm.ToggleRedisGroup(tab1, "user");
+        check(st.ExpandedGroup is null && !st.KeyItems.Any(i => !i.IsGroup && i.Label.StartsWith("user:")), "collapsing group hides its child keys");
         st.GroupByDelimiter = false;
         vm.RebuildRedisKeyItems(tab1);
         check(st.KeyItems.All(i => !i.IsGroup) && st.KeyItems.Any(i => i.Label.StartsWith("user:")), "turning off grouping lists full flat keys");

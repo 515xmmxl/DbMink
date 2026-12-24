@@ -142,11 +142,12 @@ public sealed partial class MainWindow
     private void UpdateFilterSummary()
     {
         if(_loadingFilter||FilterLogic is null||FilterRows is null||FilterSummary is null||ToolbarFilterSummary is null)return;
-        ToolbarFilterSummary.IsVisible=!_filterExpanded&&_filterOwner is not null;
+        ToolbarFilterSummary.IsVisible=!_filterExpanded&&_filterOwner is not null&&!ConnectionBar.Classes.Contains("toolbarNarrow");
         if(_filterOwner is {} summaryTab)
         {
             bool hasFilter=summaryTab.AppliedFilter is {Clauses.Count:>0}||summaryTab.Filter.Length>0;
-            ToolbarFilterSummary.Text=summaryTab.AppliedFilter is {Clauses.Count:>0} f?$"{f.Clauses.Count} 条条件":summaryTab.Filter.Length>0?"SQL 条件":"未筛选";
+            FilterTableButton.Classes.Set("active",_filterExpanded||hasFilter);
+            ToolbarFilterSummary.Text=summaryTab.AppliedFilter is {Clauses.Count:>0} f?$"{f.Clauses.Count} 条条件":summaryTab.Filter.Length>0?"SQL 条件":"";
             ToolbarFilterSummary.Classes.Set("filtered",hasFilter);
             ToolTip.SetTip(ToolbarFilterSummary,summaryTab.Filter.Length>0?$"当前整表筛选（{summaryTab.Filter}）":"当前未启用整表筛选");
         }
