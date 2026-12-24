@@ -98,15 +98,26 @@
 
 ### Requirement: 原创应用图标
 
-应用图标 SHALL 以本项目从零绘制的原创开口圆环环抱数据库圆柱为主图形；圆环与圆柱 MUST 由原创矢量路径构成，不得由其他图标提取、描摹或复用，也不得使用第三方品牌素材。资源 MUST 同时提供 1024×1024 PNG 与包含 16/24/32/48/64/128/256 尺寸的 ICO。主体图形与背景的对比度 MUST 不低于 3:1；PNG MUST 采用四周透明留白的 macOS 图标惯例；16/24/32 尺寸帧 MUST 使用独立绘制的加粗圆环与加粗分隔线，48/64 尺寸帧 MUST 保留可辨认的圆柱分隔线，以保证小尺寸可辨认。
+应用图标 SHALL 以本项目从零绘制的原创三层实心数据库圆柱为主图形，配以深青绿渐变圆角方块背景；圆柱与背景 MUST 由原创几何图形构成，不得由其他图标提取、描摹或复用，也不得使用第三方品牌素材。资源 MUST 提供：
+- `Assets/AppIcon.png`：1024×1024 RGBA 满幅圆角方块图，供 Windows 窗口及跨平台应用内展示使用；
+- `Assets/AppIcon.macos.png`：1024×1024 RGBA macOS 安全区版本，内容为约 824×824 圆角方块居中、四周各约 100px 透明留白并带轻量投影，供 macOS Dock 运行期图标与应用打包（icns）使用；
+- `Assets/AppIcon.ico`：包含 16/24/32/48/64/128/256 尺寸的 ICO。
+
+主体图形与背景的对比度 MUST 不低于 3:1；16/24/32 尺寸帧 MUST 使用针对小尺寸独立调整分隔缝的参数绘制，48/64 尺寸帧 MUST 保留可辨认的圆柱分隔线，以保证小尺寸可辨认。
 
 #### Scenario: 小尺寸图标仍可辨认
 
 - **WHEN** 系统以 16、24、32、48 或 64 像素显示应用图标
-- **THEN** 16/24/32 帧使用加粗圆环与加粗的圆柱分隔线，48/64 帧保留圆柱分隔线细节
-- **AND** 能看出“圆环环抱圆柱”的整体形状
+- **THEN** 16/24/32 帧使用独立优化的分隔缝参数，48/64 帧保留圆柱分隔线细节
+- **AND** 能看出三层圆柱叠放的整体形状
 
-#### Scenario: 多尺寸图标资源
+#### Scenario: 多尺寸与跨平台图标资源
 
-- **WHEN** 应用构建或打包读取 `Assets/AppIcon.png` 与 `Assets/AppIcon.ico`
-- **THEN** PNG 为 1024×1024 RGBA 图像，ICO 包含 7 个指定尺寸的 PNG 帧
+- **WHEN** 应用构建或打包读取 `Assets/AppIcon.png`、`Assets/AppIcon.macos.png` 与 `Assets/AppIcon.ico`
+- **THEN** 两个 PNG 均为 1024×1024 RGBA 图像，且 `AppIcon.macos.png` 四周各有透明安全留白
+- **AND** `AppIcon.ico` 包含 16/24/32/48/64/128/256 共 7 个 PNG 帧
+
+#### Scenario: macOS 使用带安全边距的图标
+
+- **WHEN** macOS 设置程序坞（Dock）运行期图标或构建 macOS 应用包（正式版与开发版）生成 icns
+- **THEN** 均使用 `Assets/AppIcon.macos.png`，而不是不带安全边距的满幅 `AppIcon.png`

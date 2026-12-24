@@ -164,7 +164,8 @@ public sealed partial class App
     internal static void ApplyMacDockIcon()
     {
         if(!OperatingSystem.IsMacOS())return;
-        using var stream=AssetLoader.Open(new Uri("avares://DbMink/Assets/AppIcon.png"));
+        // macOS 程序坞使用带 10% 安全边距的专用图标；AppIcon.png 为 Windows 满幅圆角图。
+        using var stream=AssetLoader.Open(new Uri("avares://DbMink/Assets/AppIcon.macos.png"));
         using var buffer=new MemoryStream();
         stream.CopyTo(buffer);
         var bytes=buffer.ToArray();

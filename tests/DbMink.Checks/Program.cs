@@ -30,6 +30,16 @@ var channel=appAssembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMet
 var appInfo=appAssembly.GetType("DbMink.AppInfo")!;
 var dataFolder=(string)appInfo.GetProperty("DataFolderName")!.GetValue(null)!;
 Check(channel=="Development"?dataFolder=="DbMink Dev":dataFolder=="DbMink","build channel isolates application data");
+string? assetsDir=null;for(var d=new DirectoryInfo(AppContext.BaseDirectory);d is not null;d=d.Parent){var p=Path.Combine(d.FullName,"src","DbMink","Assets");if(File.Exists(Path.Combine(p,"AppIcon.ico"))){assetsDir=p;break;}}
+{
+    byte[] ReadIcon(string name)=>File.ReadAllBytes(Path.Combine(assetsDir??throw new InvalidOperationException("找不到 Assets 目录"),name));
+    static (int w,int h,byte colorType) PngInfo(byte[] b)=>(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(16,4)),System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(20,4)),b[25]);
+    Check(PngInfo(ReadIcon("AppIcon.png"))==(1024,1024,6)&&PngInfo(ReadIcon("AppIcon.macos.png"))==(1024,1024,6),"app icon PNGs (full-bleed and macOS padded) are 1024x1024 RGBA");
+    var b=ReadIcon("AppIcon.ico");
+    int n=b[4]|(b[5]<<8);var sizes=new List<int>();bool pngFrames=true;
+    for(int i=0;i<n;i++){int o=6+16*i;int sz=b[o]==0?256:b[o];int len=BitConverter.ToInt32(b,o+8);int pos=BitConverter.ToInt32(b,o+12);sizes.Add(sz);if(len<=8||b[pos]!=0x89||b[pos+1]!=0x50)pngFrames=false;}
+    Check(n==7&&sizes.OrderBy(x=>x).SequenceEqual(new[]{16,24,32,48,64,128,256})&&pngFrames,"AppIcon.ico contains 7 PNG frames at 16/24/32/48/64/128/256");
+}
 var dirtyTab=new QueryTab();dirtyTab.Sql="SELECT 42";
 Check(dirtyTab.DisplayTitle.EndsWith(" •"),"query tab marks unsaved SQL");
 dirtyTab.SavedSql=dirtyTab.Sql;Check(!dirtyTab.DisplayTitle.EndsWith(" •"),"saved query clears unsaved marker");
