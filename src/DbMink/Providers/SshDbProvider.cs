@@ -22,10 +22,10 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
             _tunnel=await SshTunnel.OpenAsync(_profile,ct);
             var local=MainViewModel.CloneForDatabase(_profile,null);local.Host=_tunnel.LocalHost;local.Port=_tunnel.LocalPort;local.Ssh.Enabled=false;local.UsePooling=false;local.MinimumPoolSize=0;
             _inner=DbProviderFactory.CreateDirect(local);return _inner;
-        }catch{Cleanup();throw;}
+        }catch{await CleanupAsync();throw;}
         finally{_gate.Release();}
     }
-    private void Cleanup(){if(_tunnel is not null){_tunnel.DisposeAsync().AsTask().GetAwaiter().GetResult();_tunnel=null;}}
+    private async ValueTask CleanupAsync(){var tunnel=_tunnel;_tunnel=null;if(tunnel is not null)await tunnel.DisposeAsync();}
     public async Task TestAsync(CancellationToken ct)=>await(await Open(ct)).TestAsync(ct);
     public async Task<IReadOnlyList<string>> DatabasesAsync(CancellationToken ct)=>await(await Open(ct)).DatabasesAsync(ct);
     public async Task<IReadOnlyList<DbObject>> ObjectsAsync(string database,CancellationToken ct)=>await(await Open(ct)).ObjectsAsync(database,ct);
@@ -77,5 +77,5 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
     public string PageSql(DbObject table,string filter,int page,int size)=>_names.PageSql(table,filter,page,size);
     public BrowseQuery BuildBrowse(DbObject table,IReadOnlyList<ColumnInfo> columns,string filter,int page,int size,BrowseSort? sort=null,bool probeNext=false)=>_names.BuildBrowse(table,columns,filter,page,size,sort,probeNext);
     public async Task<object?[]> ReadValuesAsync(DbObject table,IReadOnlyList<ColumnInfo> columns,IReadOnlyList<ColumnInfo> keyColumns,IReadOnlyList<object?> keyValues,CancellationToken ct)=>await(await Open(ct)).ReadValuesAsync(table,columns,keyColumns,keyValues,ct);
-    public async ValueTask DisposeAsync(){try{if(_inner is not null)await _inner.DisposeAsync();}finally{Cleanup();await _names.DisposeAsync();_gate.Dispose();}}
+    public async ValueTask DisposeAsync(){try{if(_inner is not null)await _inner.DisposeAsync();}finally{await CleanupAsync();await _names.DisposeAsync();_gate.Dispose();}}
 }

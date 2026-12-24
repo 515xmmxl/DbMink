@@ -72,7 +72,7 @@ internal static class RedisDriverChecks
         var s1 = factory.GetSharedSession(profileA);
         var s2 = factory.GetSharedSession(cloneA1);
         check(ReferenceEquals(s1, s2), "shared session factory reuses one session per connection profile id across databases");
-        factory.ReleaseConnection(profileA.Id);
+        factory.ReleaseConnectionAsync(profileA.Id).GetAwaiter().GetResult();
         check(((FakeSessionHandle)s1).Disposed, "release connection disposes cached shared session");
         var s3 = factory.GetSharedSession(profileA);
         check(!ReferenceEquals(s1, s3) && !((FakeSessionHandle)s3).Disposed, "shared session recreated after release");

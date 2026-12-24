@@ -362,7 +362,7 @@ internal static class RedisBrowserChecks
             "Stream key degrades to unsupported-type notice without error");
 
         // 连接释放（断开清理共享会话与状态访问）
-        vm.DisconnectRedis(profile);
+        Wait(vm.DisconnectRedisAsync(profile));
         check(factory.ReleasedIds.Contains(profile.Id) && !vm.IsOpen(profile), "DisconnectRedis releases shared session and marks connection closed");
         check(!WaitResult(vm.LoadRedisKeysAsync(tab1, reset: true)) && vm.GetRedisBrowser(tab1).StatusMessage.Contains("已断开"),
             "disconnected Redis browser refuses reloading keys and reports closed connection");

@@ -450,5 +450,5 @@ public sealed class RedisSession : IRedisSession
         }
     }
 
-    public async ValueTask DisposeAsync() => await _handle.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _handle.DisposeAsync().ConfigureAwait(false);
 }

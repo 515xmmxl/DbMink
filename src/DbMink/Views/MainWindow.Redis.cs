@@ -249,7 +249,7 @@ public sealed partial class MainWindow
         {
             Add(open ? "关闭连接" : "打开连接", async () =>
             {
-                if (open) { _vm.DisconnectRedis(node.Profile); UpdateConnectionControls(); UpdateWorkspaceState(); }
+                if (open) { await _vm.DisconnectRedisAsync(node.Profile); UpdateConnectionControls(); UpdateWorkspaceState(); }
                 else
                 {
                     if (await _vm.ConnectRedisAsync(node.Profile)) await _vm.ExpandAsync(node);

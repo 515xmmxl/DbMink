@@ -577,14 +577,16 @@ internal sealed class FakeRedisSessionFactory : IRedisSessionFactory
         return c;
     }
 
-    public void ReleaseConnection(Guid profileId)
+    public async Task ReleaseConnectionAsync(Guid profileId)
     {
         ReleasedIds.Add(profileId);
+        var toDispose = new List<IAsyncDisposable>();
         lock (_shared)
         {
-            if (_shared.Remove(profileId, out var s)) _ = s.DisposeAsync();
+            if (_shared.Remove(profileId, out var s)) toDispose.Add(s);
         }
-        foreach (var c in Consoles.Where(c => !c.Disposed && c.ProfileId == profileId).ToList()) _ = c.DisposeAsync();
+        toDispose.AddRange(Consoles.Where(c => !c.Disposed && c.ProfileId == profileId).ToList());
+        foreach (var item in toDispose) await item.DisposeAsync();
     }
 
     public Task CloseAllAsync()

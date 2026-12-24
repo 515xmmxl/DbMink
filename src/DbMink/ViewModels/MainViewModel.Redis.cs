@@ -1166,7 +1166,7 @@ public sealed partial class MainViewModel
             _connected.Remove(profile.Id);
             _disconnected.Add(profile.Id);
             Changed(nameof(ConnectionStatus));
-            _redisFactory.ReleaseConnection(profile.Id);
+            await _redisFactory.ReleaseConnectionAsync(profile.Id);
             DropRedisConsoleSessionsForProfile(profile.Id);
             Log("Redis 心跳失败，连接已标记断开", "Warn");
         }
@@ -1178,9 +1178,9 @@ public sealed partial class MainViewModel
             tab.Connection = CloneForDatabase(profile, tab.RedisDbIndex.ToString(CultureInfo.InvariantCulture));
     }
 
-    public void DisconnectRedis(ConnectionProfile profile)
+    public async Task DisconnectRedisAsync(ConnectionProfile profile)
     {
-        _redisFactory.ReleaseConnection(profile.Id);
+        await _redisFactory.ReleaseConnectionAsync(profile.Id);
         foreach (var tab in Tabs.Where(t => t.Connection?.Id == profile.Id && (t.IsRedisBrowserTab || t.IsRedisConsoleTab)).ToList())
             ReleaseRedisBrowser(tab);
         _connected.Remove(profile.Id);

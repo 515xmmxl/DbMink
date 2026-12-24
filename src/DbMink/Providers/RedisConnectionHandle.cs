@@ -26,7 +26,7 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
         ct.ThrowIfCancellationRequested();
         if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConnectionHandle));
         if (_mux is not null) return _mux;
-        await _gate.WaitAsync(ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConnectionHandle));
@@ -34,19 +34,19 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
             string? host = null; int? port = null;
             if (_profile.Ssh.Enabled)
             {
-                if (_tunnel is not null) { await _tunnel.DisposeAsync(); _tunnel = null; }
-                _tunnel = await SshTunnel.OpenAsync(_profile, ct);
+                if (_tunnel is not null) { await _tunnel.DisposeAsync().ConfigureAwait(false); _tunnel = null; }
+                _tunnel = await SshTunnel.OpenAsync(_profile, ct).ConfigureAwait(false);
                 host = _tunnel.LocalHost;
                 port = _tunnel.LocalPort;
             }
             var options = RedisOptionsBuilder.Build(_profile, _initialDb, host, port);
-            _mux = await ConnectionMultiplexer.ConnectAsync(options).WaitAsync(ct);
+            _mux = await ConnectionMultiplexer.ConnectAsync(options).WaitAsync(ct).ConfigureAwait(false);
             return _mux;
         }
         catch
         {
-            if (_mux is not null) { await DisposeSafeAsync(_mux); _mux = null; }
-            if (_tunnel is not null) { await _tunnel.DisposeAsync(); _tunnel = null; }
+            if (_mux is not null) { await DisposeSafeAsync(_mux).ConfigureAwait(false); _mux = null; }
+            if (_tunnel is not null) { await _tunnel.DisposeAsync().ConfigureAwait(false); _tunnel = null; }
             throw;
         }
         finally { _gate.Release(); }
@@ -60,17 +60,17 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
 
     private static async Task DisposeSafeAsync(ConnectionMultiplexer mux)
     {
-        try { await mux.DisposeAsync(); } catch { try { mux.Dispose(); } catch { } }
+        try { await mux.DisposeAsync().ConfigureAwait(false); } catch { try { mux.Dispose(); } catch { } }
     }
 
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        await _gate.WaitAsync();
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_mux is not null) { await DisposeSafeAsync(_mux); _mux = null; }
-            if (_tunnel is not null) { await _tunnel.DisposeAsync(); _tunnel = null; }
+            if (_mux is not null) { await DisposeSafeAsync(_mux).ConfigureAwait(false); _mux = null; }
+            if (_tunnel is not null) { await _tunnel.DisposeAsync().ConfigureAwait(false); _tunnel = null; }
         }
         finally { _gate.Release(); }
     }

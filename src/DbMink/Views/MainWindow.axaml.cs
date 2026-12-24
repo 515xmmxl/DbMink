@@ -314,7 +314,7 @@ public sealed partial class MainWindow : Window
         if(!string.IsNullOrWhiteSpace(sql)&&FlushGridEdits())await _vm.ExplainAsync(sql);
     }
     private async void ConnectDatabase(object? sender,RoutedEventArgs e){await _vm.ConnectAsync();await RefreshDatabasePicker(true);}
-    private void DisconnectDatabase(object? sender,RoutedEventArgs e){_databaseRequest?.Cancel();CancelCompletion();_vm.Disconnect();UpdateConnectionControls();}
+    private async void DisconnectDatabase(object? sender,RoutedEventArgs e){_databaseRequest?.Cancel();CancelCompletion();await _vm.DisconnectAsync();UpdateConnectionControls();}
     private async void OpenChart(object? sender,RoutedEventArgs e)
     {
         if(_vm.Tab?.Result is not {Columns.Count:>0} result){_vm.Log("请先执行查询。");return;}

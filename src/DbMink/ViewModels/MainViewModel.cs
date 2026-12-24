@@ -30,7 +30,9 @@ public sealed partial class MainViewModel : Observable
     public string ConnectionStatus=>Connection is null?"未选择连接":_disconnected.Contains(Connection.Id)?"已断开":_connected.Contains(Connection.Id)?"已连接（定时检测）":"尚未连接";
     private void Connected(ConnectionProfile profile,bool reopen=false){if(_disconnected.Contains(profile.Id)&&!reopen)return;_connected.Add(profile.Id);_disconnected.Remove(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile);}
     private void EnsureConnected(ConnectionProfile profile){if(_disconnected.Contains(profile.Id))throw new InvalidOperationException("该连接已断开，请先点击连接。");_usedProfiles[(profile.Id,profile.Database)]=CloneForDatabase(profile,null);}
-    public void Disconnect(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){DisconnectRedis(profile);return;}Cancel();CancelObjectPaging(profile.Id);_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);foreach(var p in _usedProfiles.Where(p=>p.Key.Item1==profile.Id).Select(p=>p.Value).Concat(Tabs.Where(t=>t.Connection?.Id==profile.Id).Select(t=>t.Connection!)).Append(profile).DistinctBy(p=>p.Database)){if(p.Kind!=DatabaseKind.TDengine)try{RelationalProvider.ClearPool(p);}catch(Exception ex){Log("连接池释放失败："+ex.Message,"Warn");}}Log("已断开 · 已关闭连接 "+profile.Name);}
+    public async Task DisconnectAsync(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){await DisconnectRedisAsync(profile);return;}DisconnectRelational(profile);}
+    public void Disconnect(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){_=DisconnectRedisAsync(profile);return;}DisconnectRelational(profile);}
+    private void DisconnectRelational(ConnectionProfile profile){Cancel();CancelObjectPaging(profile.Id);_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);foreach(var p in _usedProfiles.Where(p=>p.Key.Item1==profile.Id).Select(p=>p.Value).Concat(Tabs.Where(t=>t.Connection?.Id==profile.Id).Select(t=>t.Connection!)).Append(profile).DistinctBy(p=>p.Database)){if(p.Kind!=DatabaseKind.TDengine)try{RelationalProvider.ClearPool(p);}catch(Exception ex){Log("连接池释放失败："+ex.Message,"Warn");}}Log("已断开 · 已关闭连接 "+profile.Name);}
     public async Task ConnectAsync()
     {
         if(Connection?.Kind==DatabaseKind.Redis){await ConnectRedisAsync(Connection);return;}
@@ -304,7 +306,7 @@ public sealed partial class MainViewModel : Observable
     }
     public async Task SaveProfileAsync(ConnectionProfile profile,Guid? replace=null)
     {
-        if(replace is {} replacedId){_redisFactory.ReleaseConnection(replacedId);DropRedisConsoleSessionsForProfile(replacedId);}
+        if(replace is {} replacedId){await _redisFactory.ReleaseConnectionAsync(replacedId);DropRedisConsoleSessionsForProfile(replacedId);}
         await Guard(async ct=> {
             var next=Connections.Where(p=>p.Id!=replace).Append(profile).ToList();
             await Store.SaveConnectionsAsync(next); Connections.Clear(); foreach(var p in next) Connections.Add(p);
@@ -312,7 +314,7 @@ public sealed partial class MainViewModel : Observable
         });
     }
     public async Task DeleteProfileAsync(ConnectionProfile profile) => await Guard(async ct=> {
-        _redisFactory.ReleaseConnection(profile.Id);
+        await _redisFactory.ReleaseConnectionAsync(profile.Id);
         DropRedisConsoleSessionsForProfile(profile.Id);
         var next=Connections.Where(p=>p.Id!=profile.Id).ToList(); await Store.SaveConnectionsAsync(next);
         var queries=SavedQueries.Where(q=>q.ConnectionId==profile.Id).ToArray();

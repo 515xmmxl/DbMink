@@ -65,6 +65,6 @@ public interface IRedisSessionFactory
 {
     IRedisSession GetSharedSession(ConnectionProfile profile);
     IRedisConsoleSession CreateConsoleSession(ConnectionProfile profile);
-    void ReleaseConnection(Guid profileId);
+    Task ReleaseConnectionAsync(Guid profileId);
     Task CloseAllAsync();
 }

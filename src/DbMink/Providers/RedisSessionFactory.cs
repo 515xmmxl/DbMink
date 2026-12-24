@@ -36,19 +36,21 @@ public sealed class RedisSessionFactory : IRedisSessionFactory
     public IRedisConsoleSession CreateConsoleSession(ConnectionProfile profile)
     {
         var session = _consoleCreator?.Invoke(profile) ?? new RedisConsoleSession(profile);
+        bool rejected;
         lock (_sync)
         {
-            if (_closed)
-            {
-                session.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                throw new ObjectDisposedException(nameof(RedisSessionFactory));
-            }
-            _consoles.Add((profile.Id, session));
+            rejected = _closed;
+            if (!rejected) _consoles.Add((profile.Id, session));
+        }
+        if (rejected)
+        {
+            DisposeInBackground(session);
+            throw new ObjectDisposedException(nameof(RedisSessionFactory));
         }
         return session;
     }
 
-    public void ReleaseConnection(Guid profileId)
+    public async Task ReleaseConnectionAsync(Guid profileId)
     {
         var toDispose = new List<IAsyncDisposable>();
         lock (_sync)
@@ -63,7 +65,10 @@ public sealed class RedisSessionFactory : IRedisSessionFactory
                 }
             }
         }
-        foreach (var item in toDispose) DisposeQuietly(item);
+        foreach (var item in toDispose)
+        {
+            try { await item.DisposeAsync().ConfigureAwait(false); } catch { }
+        }
     }
 
     public async Task CloseAllAsync()
@@ -80,12 +85,10 @@ public sealed class RedisSessionFactory : IRedisSessionFactory
         }
         foreach (var item in all)
         {
-            try { await item.DisposeAsync(); } catch { }
+            try { await item.DisposeAsync().ConfigureAwait(false); } catch { }
         }
     }
 
-    private static void DisposeQuietly(IAsyncDisposable item)
-    {
-        try { item.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
-    }
+    private static void DisposeInBackground(IAsyncDisposable item)
+        => _ = Task.Run(async () => { try { await item.DisposeAsync().ConfigureAwait(false); } catch { } });
 }
