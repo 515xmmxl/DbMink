@@ -73,7 +73,10 @@ public sealed class ConnectionDialog : Window
         var test=new Button{Content="测试连接"};
         test.Click+=async (_,_)=> {
             try { var profile=Read(); test.IsEnabled=false; _test=new CancellationTokenSource(TimeSpan.FromSeconds(profile.Timeout));
-                await using var provider=DbProviderFactory.Create(profile); await provider.TestAsync(_test.Token); DialogUi.Info(_message,"连接成功，可以保存。");
+                // Redis 使用独立的临时会话测试，避免复用共享缓存中的旧密码连接，测完即释放
+                if(profile.Kind==DatabaseKind.Redis){await using var session=new RedisSession(profile);await session.TestAsync(_test.Token);}
+                else{await using var provider=DbProviderFactory.Create(profile);await provider.TestAsync(_test.Token);}
+                DialogUi.Info(_message,"连接成功，可以保存。");
             } catch(OperationCanceledException) { DialogUi.Error(_message,"连接测试超时或已取消。"); }
             catch(Exception ex) { DialogUi.Error(_message,"连接失败："+ex.Message); }
             finally { test.IsEnabled=true;_test?.Dispose();_test=null; }
