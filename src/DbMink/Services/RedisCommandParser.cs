@@ -171,5 +171,19 @@ public static class RedisCommandParser
         return string.Join(" ", parts);
     }
 
+    public static bool HasMaskedSecret(IReadOnlyList<byte[]> args)
+    {
+        if (args is null || args.Count < 2) return false;
+        string command = Encoding.ASCII.GetString(args[0]).ToUpperInvariant();
+        bool hasPlaceholder = false;
+        for (int i = 1; i < args.Count; i++)
+            if (Encoding.ASCII.GetString(args[i]) == "****") { hasPlaceholder = true; break; }
+        if (!hasPlaceholder) return false;
+        if (command == "AUTH") return true;
+        for (int i = 1; i < args.Count - 1; i++)
+            if (Encoding.ASCII.GetString(args[i]).Equals("AUTH", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     public static string FormatMaskedCommand(IReadOnlyList<byte[]> args) => MaskSecrets(args);
 }

@@ -241,6 +241,61 @@ internal static class RedisBrowserChecks
         listNow = server.GetEntry(2, Encoding.UTF8.GetBytes("l1"))!.List.Select(Encoding.UTF8.GetString).ToArray();
         check(listNow.SequenceEqual(new[] { "a", "B", "a", "c", "Z" }), "list removal by index removes exact slot and shifts remainder in order");
 
+        // 大列表移位提醒（非末尾插入需二次确认）
+        var bigList = new FakeRedisEntry { RawType = "list" };
+        for (int i = 0; i < 2001; i++) bigList.List.Add(Encoding.UTF8.GetBytes("v" + i));
+        server.PutEntry(2, Encoding.UTF8.GetBytes("bigList"), bigList);
+        var bigListEntry = MakeEntry(2, "bigList", RedisKeyKind.List, "list");
+        WaitResult(vm.SelectRedisKeyAsync(tab1, bigListEntry));
+        st.IndexInput = "0"; st.ValueInput = "new";
+        int bigListConfirms = 0;
+        vm.RedisConfirm = _ => { bigListConfirms++; return Task.FromResult(false); };
+        check(!WaitResult(vm.InsertListValueAsync(tab1, false)) && bigListConfirms == 1 && server.GetEntry(2, Encoding.UTF8.GetBytes("bigList"))!.List.Count == 2001,
+            "inserting into large list asks confirmation and cancel leaves list unchanged");
+        vm.RedisConfirm = _ => Task.FromResult(true);
+
+        // 二进制 Hash/List/ZSet 编辑保留原始字节
+        var binField = new byte[] { 0x66, 0x00 };
+        var binHashEntry = new FakeRedisEntry { RawType = "hash" };
+        binHashEntry.Hash.Add(new(binField, new byte[] { 0x00, 0xFF }));
+        server.PutEntry(2, Encoding.UTF8.GetBytes("binHash"), binHashEntry);
+        WaitResult(vm.SelectRedisKeyAsync(tab1, MakeEntry(2, "binHash", RedisKeyKind.Hash, "hash")));
+        var binHashRow = st.HashRows.Single();
+        check(binHashRow.ValueIsBinary && binHashRow.Value == "\\x00\\xFF", "binary hash value is shown with escaped text");
+        st.SelectedHashRow = binHashRow; st.FieldInput = binHashRow.Field; st.ValueInput = binHashRow.Value;
+        check(WaitResult(vm.SaveHashFieldAsync(tab1, false))
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binHash"))!.Hash.Single().Value.SequenceEqual(new byte[] { 0x00, 0xFF }),
+            "saving unchanged binary hash value preserves raw bytes");
+        st.SelectedHashRow = st.HashRows.Single(); st.FieldInput = st.HashRows.Single().Field; st.ValueInput = "\\x00\\xFF\\x01";
+        check(WaitResult(vm.SaveHashFieldAsync(tab1, false))
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binHash"))!.Hash.Single().Value.SequenceEqual(new byte[] { 0x00, 0xFF, 0x01 }),
+            "editing escaped binary hash value decodes bytes back exactly");
+
+        var binListEntry = new FakeRedisEntry { RawType = "list" };
+        binListEntry.List.Add(new byte[] { 0x00, 0x01 });
+        server.PutEntry(2, Encoding.UTF8.GetBytes("binList"), binListEntry);
+        WaitResult(vm.SelectRedisKeyAsync(tab1, MakeEntry(2, "binList", RedisKeyKind.List, "list")));
+        var binListRow = st.ListRows.Single();
+        st.SelectedListRow = binListRow; st.IndexInput = "0"; st.ValueInput = binListRow.Value;
+        check(binListRow.IsBinary && WaitResult(vm.SaveListValueAsync(tab1))
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binList"))!.List.Single().SequenceEqual(new byte[] { 0x00, 0x01 }),
+            "saving unchanged binary list item preserves raw bytes");
+        st.SelectedListRow = st.ListRows.Single(); st.IndexInput = "0"; st.ValueInput = "\\x00\\x02";
+        check(WaitResult(vm.SaveListValueAsync(tab1))
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binList"))!.List.Single().SequenceEqual(new byte[] { 0x00, 0x02 }),
+            "editing escaped binary list item decodes bytes back exactly");
+
+        var binZEntry = new FakeRedisEntry { RawType = "zset" };
+        binZEntry.ZSet.Add(new(new byte[] { 0x41, 0x00 }, 1));
+        server.PutEntry(2, Encoding.UTF8.GetBytes("binZ"), binZEntry);
+        WaitResult(vm.SelectRedisKeyAsync(tab1, MakeEntry(2, "binZ", RedisKeyKind.SortedSet, "zset")));
+        var binZRow = st.ZRows.Single();
+        st.SelectedZRow = binZRow; st.ZMemberInput = binZRow.Member; st.ZScoreInput = "2";
+        check(binZRow.IsBinary && WaitResult(vm.SaveZSetMemberAsync(tab1, false))
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binZ"))!.ZSet.Single().Key.SequenceEqual(new byte[] { 0x41, 0x00 })
+            && server.GetEntry(2, Encoding.UTF8.GetBytes("binZ"))!.ZSet.Single().Value == 2,
+            "updating score of binary zset member preserves raw member bytes");
+
         // Set 与 ZSet（AC-011）
         server.SeedSet(2, "s1", "m1", "m2");
         var sEntry = MakeEntry(2, "s1", RedisKeyKind.Set, "set");
@@ -250,6 +305,11 @@ internal static class RedisBrowserChecks
         check(!WaitResult(vm.AddSetMemberAsync(tab1)) && server.GetEntry(2, Encoding.UTF8.GetBytes("s1"))!.Set.Count == 3, "set duplicate member not duplicated");
         st.SelectedSetRow = st.SetRows.First(r => r.Member == "m2");
         check(WaitResult(vm.DeleteSetMemberAsync(tab1)) && server.GetEntry(2, Encoding.UTF8.GetBytes("s1"))!.Set.Count == 2, "set remove selected member works");
+        server.SeedSet(2, "s2", "x1");
+        var s2Entry = MakeEntry(2, "s2", RedisKeyKind.Set, "set");
+        WaitResult(vm.SelectRedisKeyAsync(tab1, s2Entry));
+        check(st.SelectedSetRow is null && st.MemberInput == "" && st.SetRows.Any(r => r.Member == "x1"),
+            "switching to another Set key clears previous row selection and member input");
 
         server.SeedZSet(2, "z1", ("m1", 3), ("m2", 1), ("m3", 2));
         var zEntry = MakeEntry(2, "z1", RedisKeyKind.SortedSet, "zset");
@@ -298,9 +358,11 @@ internal static class RedisBrowserChecks
         check(WaitResult(vm.SelectRedisKeyAsync(tab1, streamEntry)) && st.Meta?.Kind == RedisKeyKind.Stream && st.StatusMessage.Contains("暂不支持"),
             "Stream key degrades to unsupported-type notice without error");
 
-        // 连接释放（断开清理共享会话）
+        // 连接释放（断开清理共享会话与状态访问）
         vm.DisconnectRedis(profile);
         check(factory.ReleasedIds.Contains(profile.Id) && !vm.IsOpen(profile), "DisconnectRedis releases shared session and marks connection closed");
+        check(!WaitResult(vm.LoadRedisKeysAsync(tab1, reset: true)) && vm.GetRedisBrowser(tab1).StatusMessage.Contains("已断开"),
+            "disconnected Redis browser refuses reloading keys and reports closed connection");
     }
 
     private static T WaitResult<T>(Task<T> task) { RedisBrowserChecks.Wait(task); return task.Result; }

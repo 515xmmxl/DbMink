@@ -22,22 +22,29 @@ public sealed class RedisHashRow
 {
     public byte[] FieldBytes { get; init; } = Array.Empty<byte>();
     public string Field { get; init; } = "";
+    public bool FieldIsBinary { get; init; }
+    public byte[] RawValueBytes { get; init; } = Array.Empty<byte>();
     public string Value { get; set; } = "";
+    public bool ValueIsBinary { get; init; }
 }
 public sealed class RedisListRow
 {
     public long Index { get; init; }
+    public byte[] RawValueBytes { get; init; } = Array.Empty<byte>();
     public string Value { get; set; } = "";
+    public bool IsBinary { get; init; }
 }
 public sealed class RedisSetRow
 {
     public byte[] MemberBytes { get; init; } = Array.Empty<byte>();
     public string Member { get; init; } = "";
+    public bool IsBinary { get; init; }
 }
 public sealed class RedisZSetRow
 {
     public byte[] MemberBytes { get; init; } = Array.Empty<byte>();
     public string Member { get; init; } = "";
+    public bool IsBinary { get; init; }
     public double Score { get; set; }
 }
 

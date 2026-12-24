@@ -160,6 +160,9 @@ internal static class BrowseChecks
             filter.Text="shop ord";Pump();
             var matches=window.FindControl<ListBox>("ObjectMatches")!;
             check(matches.ItemCount==2 && vm.Tab==tab,"search across the loaded tree matches database and table terms without navigating");
+            window.UpdateLayout();Pump();
+            check(matches.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="表")&&matches.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("›")==true),
+                "object search result rows render type tag and breadcrumb path");
             filter.Text="not-here";Pump();
             check(matches.ItemCount==0 && window.FindControl<TextBlock>("ObjectMatchCount")!.Text!.Contains("没有匹配"),"empty search explains that only loaded objects are searched");
             filter.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});Pump();

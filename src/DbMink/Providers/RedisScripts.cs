@@ -4,10 +4,14 @@ public static class RedisScripts
 {
     // ARGV: 1=value, 2=onlyIfExists('1'/'0'), 3=mode('keep'/'ex'/'persist'), 4=seconds
     public const string SetString = @"
-if ARGV[2] == '1' and redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+local t = redis.call('TYPE', KEYS[1])['ok']
+if t ~= 'none' and t ~= 'string' then return -2 end
+if ARGV[2] == '1' and t == 'none' then return -1 end
 local mode = ARGV[3]
 if mode == 'keep' then
-    redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
+    local pttl = redis.call('PTTL', KEYS[1])
+    redis.call('SET', KEYS[1], ARGV[1])
+    if pttl > 0 then redis.call('PEXPIRE', KEYS[1], pttl) end
 elseif mode == 'ex' then
     local sec = tonumber(ARGV[4])
     if not sec or sec < 1 then return -3 end
@@ -54,10 +58,14 @@ return 1";
 local t = redis.call('TYPE', KEYS[1])['ok']
 if t == 'none' then return -1 end
 if t ~= 'list' then return -2 end
-local len = redis.call('LLEN', KEYS[1])
 local idx = tonumber(ARGV[1])
+if ARGV[3] == '1' then
+    redis.call('RPUSH', KEYS[1], ARGV[2])
+    return 1
+end
+local len = redis.call('LLEN', KEYS[1])
 if not idx or idx < 0 or idx > len then return -3 end
-if ARGV[3] == '1' or idx == len then
+if idx == len then
     redis.call('RPUSH', KEYS[1], ARGV[2])
 else
     for i = len - 1, idx, -1 do

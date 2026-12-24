@@ -10,7 +10,7 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SshTunnel? _tunnel;
     private ConnectionMultiplexer? _mux;
-    private bool _disposed;
+    private int _disposed;
 
     public RedisConnectionHandle(ConnectionProfile profile, int initialDb)
     {
@@ -24,15 +24,17 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
     public async Task<ConnectionMultiplexer> GetAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_disposed) throw new ObjectDisposedException(nameof(RedisConnectionHandle));
+        if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConnectionHandle));
         if (_mux is not null) return _mux;
         await _gate.WaitAsync(ct);
         try
         {
+            if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConnectionHandle));
             if (_mux is not null) return _mux;
             string? host = null; int? port = null;
             if (_profile.Ssh.Enabled)
             {
+                if (_tunnel is not null) { await _tunnel.DisposeAsync(); _tunnel = null; }
                 _tunnel = await SshTunnel.OpenAsync(_profile, ct);
                 host = _tunnel.LocalHost;
                 port = _tunnel.LocalPort;
@@ -63,14 +65,13 @@ internal sealed class RedisConnectionHandle : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _gate.WaitAsync();
         try
         {
             if (_mux is not null) { await DisposeSafeAsync(_mux); _mux = null; }
             if (_tunnel is not null) { await _tunnel.DisposeAsync(); _tunnel = null; }
         }
-        finally { _gate.Release(); _gate.Dispose(); }
+        finally { _gate.Release(); }
     }
 }

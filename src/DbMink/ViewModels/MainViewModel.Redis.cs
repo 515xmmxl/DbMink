@@ -18,6 +18,7 @@ public sealed partial class MainViewModel
     private readonly Dictionary<QueryTab, IRedisConsoleSession> _redisConsoles = new();
 
     private const int PageSize = 100;
+    private const long LargeListShiftWarnThreshold = 2000;
 
     private static string KeyBytesText(byte[] b) => RedisValueCodec.DecodeText(b).Text;
     private static string ShortTypeLabel(string raw) => raw.ToLowerInvariant() switch
@@ -133,13 +134,36 @@ public sealed partial class MainViewModel
         return state;
     }
 
+    private bool EnsureRedisBrowserReady(QueryTab tab, RedisBrowserState state)
+    {
+        if (tab.Connection is not { } profile || _disconnected.Contains(profile.Id))
+        {
+            state.StatusMessage = "该连接已断开，请先点击连接。";
+            Log(state.StatusMessage, "Warn");
+            state.Notify();
+            return false;
+        }
+        return true;
+    }
+
+    private bool EnsureRedisProfileReady(ConnectionProfile profile)
+    {
+        if (_disconnected.Contains(profile.Id))
+        {
+            Log("该连接已断开，请先点击连接。", "Warn");
+            return false;
+        }
+        return true;
+    }
+
     public void ReleaseRedisBrowser(QueryTab tab)
     {
         if (_redisBrowsers.Remove(tab, out var state))
         {
-            state.LoadCts?.Cancel();
-            state.LoadCts?.Dispose();
+            var cts = state.LoadCts;
             state.LoadCts = null;
+            cts?.Cancel();
+            if (!state.LoadingKeys) cts?.Dispose();
         }
         RemoveRedisConsoleState(tab);
         if (_redisConsoles.Remove(tab, out var consoleSession))
@@ -157,14 +181,12 @@ public sealed partial class MainViewModel
     {
         if (tab.Connection is not { } profile) return false;
         var state = GetRedisBrowser(tab);
-        if (state.LoadingKeys)
-        {
-            if (!reset) return false;
-            state.LoadCts?.Cancel();
-        }
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
+        if (state.LoadingKeys && !reset) return false;
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        state.LoadCts?.Dispose();
+        var previous = state.LoadCts;
         state.LoadCts = cts;
+        previous?.Cancel();
         if (reset)
         {
             state.ScanCursor = "0";
@@ -173,10 +195,12 @@ public sealed partial class MainViewModel
         state.LoadingKeys = true;
         state.Notify();
         bool ok = false;
+        bool IsCurrent() => ReferenceEquals(state.LoadCts, cts);
         try
         {
             var session = _redisFactory.GetSharedSession(profile);
             var page = await session.ScanKeysAsync(tab.RedisDbIndex, state.Pattern, state.ScanCursor, PageSize, state.TypeFilter, cts.Token);
+            if (!IsCurrent()) return false;
             var seen = new HashSet<string>(state.LoadedKeys.Select(k => Convert.ToBase64String(k.KeyBytes)), StringComparer.Ordinal);
             foreach (var item in page.Items)
             {
@@ -191,17 +215,25 @@ public sealed partial class MainViewModel
         }
         catch (OperationCanceledException)
         {
-            state.StatusMessage = "已取消 Key 加载";
+            if (IsCurrent()) state.StatusMessage = "已取消 Key 加载";
         }
         catch (Exception ex)
         {
-            state.StatusMessage = "加载 Key 失败：" + ex.Message;
-            Log(state.StatusMessage, "Error");
+            if (IsCurrent())
+            {
+                state.StatusMessage = "加载 Key 失败：" + ex.Message;
+                Log(state.StatusMessage, "Error");
+            }
         }
         finally
         {
-            state.LoadingKeys = false;
-            state.Notify();
+            if (IsCurrent())
+            {
+                state.LoadingKeys = false;
+                state.LoadCts = null;
+                state.Notify();
+            }
+            cts.Dispose();
         }
 
         if (ok && reset && state.SelectedKey is null && state.LoadedKeys.Count > 0)
@@ -271,6 +303,7 @@ public sealed partial class MainViewModel
     {
         if (entry is null) return false;
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.IsDirtyDraft)
         {
             var choice = RedisDraftConfirm is not null ? await RedisDraftConfirm(KeyBytesText(entry.KeyBytes)) : UnsavedDraftChoice.Cancel;
@@ -298,6 +331,7 @@ public sealed partial class MainViewModel
     public async Task<bool> RefreshRedisDetailAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is not { } key) return false;
         state.Version++;
         return await LoadDetailCoreAsync(tab, key.KeyBytes, state.Version, resetPages: true);
@@ -320,6 +354,7 @@ public sealed partial class MainViewModel
 
         state.Meta = meta;
         state.IsMissing = false;
+        if (resetPages) ResetRedisDetailSelection(state);
         UpdateTtlState(state, meta);
         switch (meta.Kind)
         {
@@ -367,6 +402,22 @@ public sealed partial class MainViewModel
         }
         state.Notify();
         return true;
+    }
+
+    private static void ResetRedisDetailSelection(RedisBrowserState state)
+    {
+        state.SelectedHashRow = null;
+        state.FieldFilter = "";
+        state.HashHistory.Clear();
+        state.SelectedListRow = null;
+        state.SelectedSetRow = null;
+        state.SelectedZRow = null;
+        state.FieldInput = "";
+        state.ValueInput = "";
+        state.IndexInput = "";
+        state.MemberInput = "";
+        state.ZMemberInput = "";
+        state.ZScoreInput = "";
     }
 
     private static void UpdateTtlState(RedisBrowserState state, RedisKeyMeta meta)
@@ -425,6 +476,7 @@ public sealed partial class MainViewModel
     public async Task<bool> SaveRedisStringAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.IsMissing || state.Meta?.Kind != RedisKeyKind.String || state.SelectedKey is null || tab.Connection is null)
         {
             state.StatusMessage = "该 Key 已不存在或当前类型不可写";
@@ -469,6 +521,7 @@ public sealed partial class MainViewModel
     public async Task<bool> ApplyRedisTtlAsync(QueryTab tab, bool persist)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
         int seconds = 0;
         if (!persist && (!int.TryParse(state.TtlInput.Trim(), out seconds) || seconds < 1))
@@ -541,8 +594,14 @@ public sealed partial class MainViewModel
     {
         var page = await session.ScanHashAsync(db, keyBytes, state.HashCursor, PageSize, HashPattern(state.FieldFilter), CancellationToken.None);
         state.HashRows.Clear();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kv in page.Entries)
-            state.HashRows.Add(new RedisHashRow { FieldBytes = kv.Key, Field = KeyBytesText(kv.Key), Value = KeyBytesText(kv.Value) });
+        {
+            if (!seen.Add(Convert.ToBase64String(kv.Key))) continue;
+            var (fieldText, fieldBinary) = RedisValueCodec.DecodeText(kv.Key);
+            var (valueText, valueBinary) = RedisValueCodec.DecodeText(kv.Value);
+            state.HashRows.Add(new RedisHashRow { FieldBytes = kv.Key, Field = fieldText, FieldIsBinary = fieldBinary, RawValueBytes = kv.Value, Value = valueText, ValueIsBinary = valueBinary });
+        }
         state.HashNextCursor = string.IsNullOrWhiteSpace(page.NextCursor) ? "0" : page.NextCursor;
         state.HashHasMore = page.HasMore && state.HashNextCursor != "0";
     }
@@ -563,6 +622,7 @@ public sealed partial class MainViewModel
     public async Task<bool> ApplyHashFilterAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         state.HashCursor = "0";
         state.HashHistory.Clear();
         await ReloadHashCurrentAsync(tab);
@@ -573,6 +633,7 @@ public sealed partial class MainViewModel
     public async Task<bool> LoadHashPageAsync(QueryTab tab, string direction)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (direction == "next")
         {
             if (!state.HashHasMore) return false;
@@ -592,8 +653,17 @@ public sealed partial class MainViewModel
     public async Task<bool> SaveHashFieldAsync(QueryTab tab, bool isNew)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
-        var fieldBytes = Encoding.UTF8.GetBytes(state.FieldInput ?? "");
+        var selectedRow = state.SelectedHashRow;
+        var fieldText = state.FieldInput ?? "";
+        var fieldBytes = selectedRow is not null && fieldText == selectedRow.Field
+            ? selectedRow.FieldBytes
+            : RedisValueCodec.EncodeText(fieldText, selectedRow?.FieldIsBinary == true);
+        var valueText = state.ValueInput ?? "";
+        var valueBytes = selectedRow is not null && valueText == selectedRow.Value && selectedRow.RawValueBytes.Length > 0
+            ? selectedRow.RawValueBytes
+            : RedisValueCodec.EncodeText(valueText, selectedRow?.ValueIsBinary == true);
         if (fieldBytes.Length == 0)
         {
             state.StatusMessage = "字段名不能为空。";
@@ -604,7 +674,7 @@ public sealed partial class MainViewModel
         try
         {
             var session = _redisFactory.GetSharedSession(tab.Connection);
-            var res = await session.PutHashFieldAsync(tab.RedisDbIndex, state.SelectedKey.KeyBytes, fieldBytes, Encoding.UTF8.GetBytes(state.ValueInput ?? ""), isNew, CancellationToken.None);
+            var res = await session.PutHashFieldAsync(tab.RedisDbIndex, state.SelectedKey.KeyBytes, fieldBytes, valueBytes, isNew, CancellationToken.None);
             if (res.Status == RedisKeyWriteStatus.KeyAlreadyExists)
             {
                 state.StatusMessage = "字段已存在，未覆盖原值";
@@ -645,10 +715,23 @@ public sealed partial class MainViewModel
     public async Task<bool> DeleteHashFieldAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
-        byte[] fieldBytes = state.SelectedHashRow?.FieldBytes ?? Encoding.UTF8.GetBytes(state.FieldInput ?? "");
-        string fieldLabel = (state.SelectedHashRow?.Field ?? state.FieldInput) ?? "";
-        if (fieldBytes.Length == 0 || (state.SelectedHashRow is null && string.IsNullOrEmpty(fieldLabel)))
+        byte[] fieldBytes;
+        string fieldLabel;
+        if (!string.IsNullOrEmpty(state.FieldInput))
+        {
+            fieldLabel = state.FieldInput;
+            fieldBytes = state.SelectedHashRow is { } row && row.Field == fieldLabel
+                ? row.FieldBytes
+                : RedisValueCodec.EncodeText(fieldLabel, state.SelectedHashRow?.FieldIsBinary == true);
+        }
+        else if (state.SelectedHashRow is { } selectedRow)
+        {
+            fieldLabel = selectedRow.Field;
+            fieldBytes = selectedRow.FieldBytes;
+        }
+        else
         {
             state.StatusMessage = "请先选择要删除的字段。";
             state.Notify();
@@ -669,7 +752,10 @@ public sealed partial class MainViewModel
         var page = await session.GetListPageAsync(db, keyBytes, state.ListOffset, PageSize, CancellationToken.None);
         state.ListRows.Clear();
         for (int i = 0; i < page.Items.Count; i++)
-            state.ListRows.Add(new RedisListRow { Index = page.Offset + i, Value = KeyBytesText(page.Items[i]) });
+        {
+            var (text, binary) = RedisValueCodec.DecodeText(page.Items[i]);
+            state.ListRows.Add(new RedisListRow { Index = page.Offset + i, RawValueBytes = page.Items[i], Value = text, IsBinary = binary });
+        }
         state.ListOffset = page.Offset;
         state.ListTotal = page.TotalLength;
         state.ListHasNext = page.HasNextPage;
@@ -690,6 +776,7 @@ public sealed partial class MainViewModel
     public async Task<bool> LoadListPageAsync(QueryTab tab, bool next)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (next && !state.ListHasNext) return false;
         state.ListOffset = next ? state.ListOffset + PageSize : Math.Max(0, state.ListOffset - PageSize);
         await ReloadListCurrentAsync(tab);
@@ -700,14 +787,20 @@ public sealed partial class MainViewModel
     public async Task<bool> SaveListValueAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
         long index = state.SelectedListRow?.Index ?? 0;
         if (!string.IsNullOrWhiteSpace(state.IndexInput) && !long.TryParse(state.IndexInput, out index))
         {
             state.StatusMessage = "请输入有效的整数下标。"; state.Notify(); return false;
         }
+        var row = state.ListRows.FirstOrDefault(r => r.Index == index);
+        var valueText = state.ValueInput ?? "";
+        var valueBytes = row is not null && valueText == row.Value && row.RawValueBytes.Length > 0
+            ? row.RawValueBytes
+            : RedisValueCodec.EncodeText(valueText, row?.IsBinary == true);
         var session = _redisFactory.GetSharedSession(tab.Connection);
-        var res = await session.SetListAtAsync(tab.RedisDbIndex, state.SelectedKey.KeyBytes, index, Encoding.UTF8.GetBytes(state.ValueInput ?? ""), CancellationToken.None);
+        var res = await session.SetListAtAsync(tab.RedisDbIndex, state.SelectedKey.KeyBytes, index, valueBytes, CancellationToken.None);
         bool ok = await HandleWriteResultAsync(tab, res, "已保存列表元素");
         if (ok) await ReloadListCurrentAsync(tab);
         state.Notify();
@@ -717,6 +810,7 @@ public sealed partial class MainViewModel
     public async Task<bool> InsertListValueAsync(QueryTab tab, bool append)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
         long index = state.ListTotal;
         if (!append)
@@ -724,6 +818,14 @@ public sealed partial class MainViewModel
             if (!long.TryParse(state.IndexInput, out index) || index < 0)
             {
                 state.StatusMessage = "请输入大于等于 0 的插入下标。"; state.Notify(); return false;
+            }
+            if (state.ListTotal > LargeListShiftWarnThreshold)
+            {
+                string warning = $"当前列表共有 {state.ListTotal} 个元素，在非末尾下标 {index} 插入需要移动约 {state.ListTotal - index} 个元素，数据量大时会短时阻塞 Redis。确定继续吗？";
+                if (RedisConfirm is null || !await RedisConfirm(warning))
+                {
+                    state.StatusMessage = "已取消在大型列表中插入元素"; state.Notify(); return false;
+                }
             }
         }
         var session = _redisFactory.GetSharedSession(tab.Connection);
@@ -737,11 +839,15 @@ public sealed partial class MainViewModel
     public async Task<bool> DeleteListValueAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
         long index = state.SelectedListRow?.Index ?? -1;
         if (!string.IsNullOrWhiteSpace(state.IndexInput) && long.TryParse(state.IndexInput, out var typed)) index = typed;
         if (index < 0) { state.StatusMessage = "请先选择要删除的元素下标。"; state.Notify(); return false; }
-        if (RedisConfirm is null || !await RedisConfirm($"删除列表下标 {index} 的元素，后续元素下标前移且不可撤销，是否继续？")) return false;
+        string largeHint = state.ListTotal > LargeListShiftWarnThreshold
+            ? $"（列表共 {state.ListTotal} 个元素，删除后需前移约 {Math.Max(0, state.ListTotal - index - 1)} 个元素，数据量大时会短时阻塞 Redis）"
+            : "";
+        if (RedisConfirm is null || !await RedisConfirm($"删除列表下标 {index} 的元素，后续元素下标前移且不可撤销{largeHint}，是否继续？")) return false;
         var session = _redisFactory.GetSharedSession(tab.Connection);
         var res = await session.RemoveListAtAsync(tab.RedisDbIndex, state.SelectedKey.KeyBytes, index, CancellationToken.None);
         bool ok = await HandleWriteResultAsync(tab, res, "已删除列表元素");
@@ -759,8 +865,9 @@ public sealed partial class MainViewModel
         if (!append) state.SetRows.Clear();
         foreach (var m in page.Members)
         {
-            if (existing.Add(Convert.ToBase64String(m)))
-                state.SetRows.Add(new RedisSetRow { MemberBytes = m, Member = KeyBytesText(m) });
+            if (!existing.Add(Convert.ToBase64String(m))) continue;
+            var (text, binary) = RedisValueCodec.DecodeText(m);
+            state.SetRows.Add(new RedisSetRow { MemberBytes = m, Member = text, IsBinary = binary });
         }
         state.SetNextCursor = string.IsNullOrWhiteSpace(page.NextCursor) ? "0" : page.NextCursor;
         state.SetHasMore = page.HasMore && state.SetNextCursor != "0";
@@ -769,6 +876,7 @@ public sealed partial class MainViewModel
     public async Task<bool> LoadMoreSetAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (!state.SetHasMore || state.SelectedKey is null || tab.Connection is null) return false;
         var session = _redisFactory.GetSharedSession(tab.Connection);
         await LoadSetPageCoreAsync(session, state, tab.RedisDbIndex, state.SelectedKey.KeyBytes, append: true);
@@ -779,6 +887,7 @@ public sealed partial class MainViewModel
     public async Task<bool> AddSetMemberAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
         var member = Encoding.UTF8.GetBytes(state.MemberInput ?? "");
         if (member.Length == 0) { state.StatusMessage = "成员值不能为空。"; state.Notify(); return false; }
@@ -801,8 +910,12 @@ public sealed partial class MainViewModel
     public async Task<bool> DeleteSetMemberAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
-        var row = state.SelectedSetRow ?? state.SetRows.FirstOrDefault(r => r.Member == state.MemberInput);
+        RedisSetRow? row = state.SelectedSetRow;
+        if (row is null && !string.IsNullOrEmpty(state.MemberInput))
+            row = state.SetRows.FirstOrDefault(r => r.Member == state.MemberInput)
+                ?? new RedisSetRow { Member = state.MemberInput, MemberBytes = Encoding.UTF8.GetBytes(state.MemberInput) };
         if (row is null) { state.StatusMessage = "请先选择要删除的成员。"; state.Notify(); return false; }
         if (RedisConfirm is null || !await RedisConfirm($"删除成员“{row.Member}”后立即生效，是否继续？")) return false;
         var session = _redisFactory.GetSharedSession(tab.Connection);
@@ -819,7 +932,10 @@ public sealed partial class MainViewModel
         var page = await session.GetZSetPageAsync(db, keyBytes, state.ZOffset, PageSize, CancellationToken.None);
         state.ZRows.Clear();
         foreach (var kv in page.Entries)
-            state.ZRows.Add(new RedisZSetRow { MemberBytes = kv.Key, Member = KeyBytesText(kv.Key), Score = kv.Value });
+        {
+            var (text, binary) = RedisValueCodec.DecodeText(kv.Key);
+            state.ZRows.Add(new RedisZSetRow { MemberBytes = kv.Key, Member = text, IsBinary = binary, Score = kv.Value });
+        }
         state.ZOffset = page.Offset;
         state.ZTotal = page.TotalLength;
         state.ZHasNext = page.HasNextPage;
@@ -828,6 +944,7 @@ public sealed partial class MainViewModel
     public async Task<bool> LoadZSetPageAsync(QueryTab tab, bool next)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (next && !state.ZHasNext) return false;
         state.ZOffset = next ? state.ZOffset + PageSize : Math.Max(0, state.ZOffset - PageSize);
         if (state.SelectedKey is not null && tab.Connection is not null)
@@ -842,8 +959,13 @@ public sealed partial class MainViewModel
     public async Task<bool> SaveZSetMemberAsync(QueryTab tab, bool isNew)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
-        var member = Encoding.UTF8.GetBytes(state.ZMemberInput ?? "");
+        var selectedRow = state.SelectedZRow;
+        var memberText = state.ZMemberInput ?? "";
+        var member = selectedRow is not null && memberText == selectedRow.Member
+            ? selectedRow.MemberBytes
+            : RedisValueCodec.EncodeText(memberText, selectedRow?.IsBinary == true);
         if (member.Length == 0 || !double.TryParse(state.ZScoreInput, NumberStyles.Float, CultureInfo.InvariantCulture, out double score) || double.IsNaN(score) || double.IsInfinity(score))
         {
             state.StatusMessage = "请填写成员名称和有效的分数数值（支持小数）。";
@@ -866,8 +988,12 @@ public sealed partial class MainViewModel
     public async Task<bool> DeleteZSetMemberAsync(QueryTab tab)
     {
         var state = GetRedisBrowser(tab);
+        if (!EnsureRedisBrowserReady(tab, state)) return false;
         if (state.SelectedKey is null || tab.Connection is null) return false;
-        var row = state.SelectedZRow ?? state.ZRows.FirstOrDefault(r => r.Member == state.ZMemberInput);
+        RedisZSetRow? row = state.SelectedZRow;
+        if (row is null && !string.IsNullOrEmpty(state.ZMemberInput))
+            row = state.ZRows.FirstOrDefault(r => r.Member == state.ZMemberInput)
+                ?? new RedisZSetRow { Member = state.ZMemberInput, MemberBytes = Encoding.UTF8.GetBytes(state.ZMemberInput) };
         if (row is null) { state.StatusMessage = "请先选择要删除的成员。"; state.Notify(); return false; }
         if (RedisConfirm is null || !await RedisConfirm($"删除成员“{row.Member}”后立即生效，是否继续？")) return false;
         var session = _redisFactory.GetSharedSession(tab.Connection);
@@ -881,6 +1007,7 @@ public sealed partial class MainViewModel
     // ---------- Key 生命周期 ----------
     public async Task<bool> CreateRedisKeyAsync(ConnectionProfile profile, int db, RedisKeyKind kind, string keyName, string initialContent, int? ttlSeconds = null)
     {
+        if (!EnsureRedisProfileReady(profile)) return false;
         if (string.IsNullOrWhiteSpace(keyName)) { Log("Key 名称不能为空。", "Warn"); return false; }
         if (ttlSeconds is < 1) { Log("请输入大于等于 1 的整数秒数。", "Warn"); return false; }
         var lines = (initialContent ?? "").Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
@@ -946,6 +1073,7 @@ public sealed partial class MainViewModel
 
     public async Task<bool> RenameRedisKeyAsync(ConnectionProfile profile, int db, byte[] oldKey, string newName, bool overwrite)
     {
+        if (!EnsureRedisProfileReady(profile)) return false;
         if (string.IsNullOrWhiteSpace(newName)) { Log("新 Key 名称不能为空。", "Warn"); return false; }
         var session = _redisFactory.GetSharedSession(profile);
         var res = await session.RenameKeyAsync(db, oldKey, Encoding.UTF8.GetBytes(newName), overwrite, CancellationToken.None);
@@ -987,6 +1115,7 @@ public sealed partial class MainViewModel
 
     public async Task<bool> DeleteRedisKeyByNameAsync(ConnectionProfile profile, int db, byte[] key)
     {
+        if (!EnsureRedisProfileReady(profile)) return false;
         string label = KeyBytesText(key);
         if (RedisConfirm is null || !await RedisConfirm($"永久删除 Key “{label}”？此操作不可撤销。")) return false;
         var session = _redisFactory.GetSharedSession(profile);
@@ -1038,8 +1167,15 @@ public sealed partial class MainViewModel
             _disconnected.Add(profile.Id);
             Changed(nameof(ConnectionStatus));
             _redisFactory.ReleaseConnection(profile.Id);
+            DropRedisConsoleSessionsForProfile(profile.Id);
             Log("Redis 心跳失败，连接已标记断开", "Warn");
         }
+    }
+
+    private void RefreshRedisTabsForProfile(ConnectionProfile profile)
+    {
+        foreach (var tab in Tabs.Where(t => t.Connection?.Id == profile.Id && (t.IsRedisBrowserTab || t.IsRedisConsoleTab)))
+            tab.Connection = CloneForDatabase(profile, tab.RedisDbIndex.ToString(CultureInfo.InvariantCulture));
     }
 
     public void DisconnectRedis(ConnectionProfile profile)

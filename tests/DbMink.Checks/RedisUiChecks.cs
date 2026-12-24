@@ -190,6 +190,20 @@ internal static class RedisUiChecks
         draftDialog = window.OwnedWindows.LastOrDefault(w => w.IsVisible);
         if (draftDialog is not null) { ClickDialogButton(draftDialog, "放弃修改"); Pump(120); }
 
+        // 选中分组行可收起/展开，且不会因同步重建 ItemsSource 触发 SelectionModel 崩溃
+        var userGroup = list.ItemsSource!.Cast<RedisKeyListItem>().FirstOrDefault(i => i.IsGroup && i.GroupName == "user");
+        list.SelectedItem = userGroup;
+        Pump(300);
+        check(userGroup is not null && vm.GetRedisBrowser(tab).CollapsedGroups.Contains("user")
+            && !list.ItemsSource!.Cast<RedisKeyListItem>().Any(i => !i.IsGroup && i.Label.StartsWith("user:")),
+            "selecting a group row collapses its keys without crashing");
+        userGroup = list.ItemsSource!.Cast<RedisKeyListItem>().First(i => i.IsGroup && i.GroupName == "user");
+        list.SelectedItem = userGroup;
+        Pump(300);
+        check(!vm.GetRedisBrowser(tab).CollapsedGroups.Contains("user")
+            && list.ItemsSource!.Cast<RedisKeyListItem>().Any(i => !i.IsGroup && i.Label.StartsWith("user:")),
+            "selecting the collapsed group row again expands its keys");
+
         // 关闭标签清理面板显示
         typeof(MainWindow).GetMethod("CloseTabAsync", flags)!.Invoke(window, [tab]);
         Pump(120);

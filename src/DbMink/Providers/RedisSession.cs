@@ -137,21 +137,20 @@ public sealed class RedisSession : IRedisSession
         }, ct);
 
         var filtered = new List<KeyValuePair<byte[], string>>(result.Items.Count);
-        if (kindFilter.HasValue && !serverType)
+        if (serverType && kindFilter.HasValue)
         {
-            foreach (var key in result.Items)
-            {
-                var t = await d.KeyTypeAsync(key).WaitAsync(ct);
-                string raw = TypeEnumName(t);
-                if (ParseTypeName(raw).Kind == kindFilter.Value) filtered.Add(new(key, raw));
-            }
+            string raw = RawTypeName(kindFilter.Value);
+            foreach (var key in result.Items) filtered.Add(new(key, raw));
         }
         else
         {
-            foreach (var key in result.Items)
+            // 并发塞入多路复用器管道，避免逐个 Key 串行往返
+            var types = await Task.WhenAll(result.Items.Select(async key => TypeEnumName(await d.KeyTypeAsync(key).WaitAsync(ct))));
+            for (int i = 0; i < result.Items.Count; i++)
             {
-                string raw = serverType && kindFilter.HasValue ? RawTypeName(kindFilter.Value) : TypeEnumName(await d.KeyTypeAsync(key).WaitAsync(ct));
-                filtered.Add(new(key, raw));
+                string raw = types[i];
+                if (!kindFilter.HasValue || ParseTypeName(raw).Kind == kindFilter.Value)
+                    filtered.Add(new(result.Items[i], raw));
             }
         }
 
@@ -398,9 +397,16 @@ public sealed class RedisSession : IRedisSession
         if (target is not null && !overwrite) return new RedisWriteResult(RedisKeyWriteStatus.KeyAlreadyExists, target, "目标 Key 名称已存在");
         try
         {
-            await d.KeyRenameAsync(oldKey, newKey, overwrite ? When.Always : When.NotExists).WaitAsync(ct);
+            bool renamed = await d.KeyRenameAsync(oldKey, newKey, overwrite ? When.Always : When.NotExists).WaitAsync(ct);
+            if (!renamed)
+                return new RedisWriteResult(RedisKeyWriteStatus.KeyAlreadyExists, await GetKeyMetaByDbAsync(d, newKey, ct), "目标 Key 名称已存在");
         }
-        catch (RedisServerException ex) { throw new InvalidOperationException("重命名失败：" + ex.Message, ex); }
+        catch (RedisServerException ex)
+        {
+            if (ex.Message.Contains("no such key", StringComparison.OrdinalIgnoreCase))
+                return new RedisWriteResult(RedisKeyWriteStatus.KeyMissing, null, "该 Key 已不存在");
+            throw new InvalidOperationException("重命名失败：" + ex.Message, ex);
+        }
         return RedisWriteResult.Ok(await GetKeyMetaByDbAsync(d, newKey, ct));
     }
 

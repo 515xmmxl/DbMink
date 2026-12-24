@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using DbMink.Models;
 using DbMink.Providers;
 using DbMink.Services;
@@ -17,6 +18,7 @@ public sealed partial class MainWindow
 {
     private QueryTab? _shownRedisBrowserTab;
     private bool _renderingRedisBrowser;
+    private bool _redisContextFromPointer;
     private readonly HashSet<RedisBrowserState> _subscribedRedisStates = new();
     private byte[]? _redisContextKey;
 
@@ -310,6 +312,7 @@ public sealed partial class MainWindow
     private void RedisKeyListPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(RedisKeyList).Properties.IsRightButtonPressed) return;
+        _redisContextFromPointer = true;
         if (ItemAt<RedisKeyListItem>(e.Source) is { Entry: { } entry } item)
         {
             RedisKeyList.SelectedItem = item;
@@ -326,9 +329,16 @@ public sealed partial class MainWindow
         var state = _vm.GetRedisBrowser(tab);
         if (item.IsGroup)
         {
-            _vm.ToggleRedisGroup(tab, item.GroupName);
-            _renderingRedisBrowser = true;
-            try { RedisKeyList.SelectedItem = FindItemForKey(state); } finally { _renderingRedisBrowser = false; }
+            // 在 SelectionChanged 内同步清空并重建 ItemsSource 会打断 Avalonia SelectionModel 的选中提交，
+            // 导致 SelectedItems 枚举越界崩溃；因此把分组切换延迟到当前选中变更完成之后。
+            string groupName = item.GroupName;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_shownRedisBrowserTab, tab)) return;
+                _vm.ToggleRedisGroup(tab, groupName);
+                _renderingRedisBrowser = true;
+                try { RedisKeyList.SelectedItem = FindItemForKey(state); } finally { _renderingRedisBrowser = false; }
+            });
             return;
         }
         if (item.Entry is not { } entry) return;
@@ -352,7 +362,8 @@ public sealed partial class MainWindow
         var items = new List<Control>();
         if (tab is not { IsRedisBrowserTab: true }) { menu.ItemsSource = items; return; }
         var state = _vm.GetRedisBrowser(tab);
-        byte[]? key = _redisContextKey ?? state.SelectedKey?.KeyBytes;
+        byte[]? key = _redisContextFromPointer ? _redisContextKey : state.SelectedKey?.KeyBytes;
+        _redisContextFromPointer = false;
         _redisContextKey = null;
         bool hasKey = key is not null;
 
@@ -392,10 +403,25 @@ public sealed partial class MainWindow
         menu.ItemsSource = items;
     }
 
+    private bool RejectSqlOnRedisTab()
+    {
+        if (_vm.Tab is { IsRedisBrowserTab: true })
+        {
+            ReportSqlProblem("当前是 Redis Key 浏览标签页，不支持执行 SQL；请打开命令行标签执行 Redis 命令。");
+            return true;
+        }
+        if (_vm.Tab is { IsRedisConsoleTab: true })
+        {
+            ReportSqlProblem("当前是 Redis 命令行标签页，请直接输入 Redis 命令并执行。");
+            return true;
+        }
+        return false;
+    }
+
     private static string QuoteRedisArgForConsole(byte[] key)
     {
-        string text = Encoding.UTF8.GetString(key);
-        if (text.Length > 0 && text.All(c => c > 0x20 && c != '"' && c != '\\')) return text;
+        bool plain = key.Length > 0 && key.All(b => b > 0x20 && b < 0x7F && b != (byte)'"' && b != (byte)'\\');
+        if (plain) return Encoding.ASCII.GetString(key);
         var sb = new StringBuilder("\"");
         foreach (var b in key)
         {
@@ -634,7 +660,10 @@ public sealed partial class MainWindow
     private void RedisSetListSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_renderingRedisBrowser || _shownRedisBrowserTab is not { } tab || RedisSetList.SelectedItem is not RedisSetRow row) return;
-        _vm.GetRedisBrowser(tab).SelectedSetRow = row;
+        var state = _vm.GetRedisBrowser(tab);
+        state.SelectedSetRow = row;
+        state.MemberInput = row.Member;
+        if (RedisSetMemberBox is not null) RedisSetMemberBox.Text = row.Member;
     }
     private async void RedisSetAddClick(object? sender, RoutedEventArgs e)
     {
@@ -642,7 +671,7 @@ public sealed partial class MainWindow
     }
     private async void RedisSetDeleteClick(object? sender, RoutedEventArgs e)
     {
-        if (_shownRedisBrowserTab is { } tab) { await _vm.DeleteSetMemberAsync(tab); }
+        if (_shownRedisBrowserTab is { } tab) { _vm.GetRedisBrowser(tab).MemberInput = RedisSetMemberBox.Text ?? ""; await _vm.DeleteSetMemberAsync(tab); }
     }
     private async void RedisSetMoreClick(object? sender, RoutedEventArgs e) { if (_shownRedisBrowserTab is { } tab) await _vm.LoadMoreSetAsync(tab); }
 
@@ -769,13 +798,18 @@ public sealed partial class MainWindow
             okButton.IsEnabled = false;
             try
             {
+                if (string.Equals(newName, RedisLabelOf(keyBytes), StringComparison.Ordinal))
+                {
+                    status.Text = "新名称与原名称相同";
+                    return;
+                }
                 if (!overwrite && await KeyExistsOnServerAsync(profile, tab.RedisDbIndex, newName))
                 {
                     if (!await DialogUi.ConfirmAsync(this, $"目标 Key “{newName}”已存在。要覆盖它吗？覆盖将删除目标原有数据。", "覆盖目标 Key")) { status.Text = "已取消重命名"; return; }
                     overwrite = true;
                 }
                 bool ok = await _vm.RenameRedisKeyAsync(profile, tab.RedisDbIndex, keyBytes, newName, overwrite);
-                if (ok) { dialog.Close(true); await _vm.LoadRedisKeysAsync(tab, reset: true); }
+                if (ok) { dialog.Close(true); }
                 else { status.Text = _vm.Status; status.Classes.Add("error"); }
             }
             catch (Exception ex) { status.Text = ex.Message; status.Classes.Add("error"); }

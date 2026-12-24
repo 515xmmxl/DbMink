@@ -75,7 +75,8 @@ public sealed partial class MainWindow
         if (!_catalogEntries.TryGetValue(tab, out var entry)) return;
         entry.Version++;
         entry.Cancellation?.Cancel();
-        entry.Cancellation?.Dispose();
+        entry.Cancellation = null;
+        entry.LoadTask = null;
         _catalogEntries.Remove(tab);
     }
 
@@ -96,10 +97,10 @@ public sealed partial class MainWindow
     private async Task RunCatalogLoadAsync(QueryTab tab, CatalogEntry entry, ConnectionProfile profile)
     {
 
-        entry.Cancellation?.Cancel();
-        entry.Cancellation?.Dispose();
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var previous = entry.Cancellation;
         entry.Cancellation = cts;
+        previous?.Cancel();
         var ct = cts.Token;
         int version = ++entry.Version;
         entry.Loading = true;
@@ -133,8 +134,10 @@ public sealed partial class MainWindow
             if (version == entry.Version)
             {
                 entry.Loading = false;
+                if (ReferenceEquals(entry.Cancellation, cts)) entry.Cancellation = null;
                 if (ReferenceEquals(_vm.Tab, tab)) ApplyCatalogTabToPanel(tab, force: true);
             }
+            cts.Dispose();
         }
     }
 
@@ -159,7 +162,15 @@ public sealed partial class MainWindow
             tab = current;
             tab.Connection = target;
             tab.Title = "表列表 · " + target.Database;
-            GetCatalogEntry(tab).Filter = "";
+            var entry = GetCatalogEntry(tab);
+            entry.Cancellation?.Cancel();
+            entry.Version++;
+            entry.LoadTask = null;
+            entry.Tables = [];
+            entry.Filter = "";
+            entry.HasLoaded = false;
+            entry.Error = null;
+            if (_catalogShownTab == tab) { _catalogTables = []; _catalogHasLoaded = false; _catalogError = null; }
         }
         else
         {

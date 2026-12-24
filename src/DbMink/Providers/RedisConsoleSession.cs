@@ -10,7 +10,7 @@ public sealed class RedisConsoleSession : IRedisConsoleSession
     private RedisConnectionHandle _handle;
     private readonly SemaphoreSlim _execGate = new(1, 1);
     private int _currentDb;
-    private bool _disposed;
+    private int _disposed;
 
     public RedisConsoleSession(ConnectionProfile profile)
     {
@@ -28,7 +28,7 @@ public sealed class RedisConsoleSession : IRedisConsoleSession
         await _execGate.WaitAsync(ct);
         try
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(RedisConsoleSession));
+            if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConsoleSession));
             var mux = await _handle.GetAsync(ct);
             var db = mux.GetDatabase(_currentDb);
             string command = Encoding.ASCII.GetString(args[0]);
@@ -65,6 +65,7 @@ public sealed class RedisConsoleSession : IRedisConsoleSession
         await _execGate.WaitAsync(ct);
         try
         {
+            if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(RedisConsoleSession));
             var old = _handle;
             _handle = new RedisConnectionHandle(_profile, _currentDb);
             await old.DisposeAsync();
@@ -76,8 +77,7 @@ public sealed class RedisConsoleSession : IRedisConsoleSession
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _handle.DisposeAsync();
     }
 }

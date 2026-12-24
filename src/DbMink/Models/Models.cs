@@ -194,6 +194,7 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 220;
     public double Width { get; set; } = 1360;
     public double Height { get; set; } = 860;
+    public bool WindowMaximized { get; set; } = true;
     public string FontFamily { get; set; } = DefaultEditorFont;
     public Dictionary<string,string> Shortcuts { get; set; } = new();
     public bool PersistLogs { get; set; } = true;

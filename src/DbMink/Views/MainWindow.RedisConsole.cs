@@ -213,6 +213,11 @@ public sealed partial class MainWindow
             }
             finally { _renderingRedisConsole = false; }
             state.Input = recalled;
+            if (recalled.Contains("****"))
+            {
+                state.LastSummary = "该历史命令已按安全策略脱敏，执行前请先将 **** 替换为实际密码。";
+                state.Notify();
+            }
             HideRedisSuggestions();
         }
     }

@@ -77,7 +77,7 @@ public sealed partial class MainWindow : Window
         QueryTabs.AddHandler(DragDrop.DropEvent,TabsDrop);
         var heartbeat=new Avalonia.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(60)};
         heartbeat.Tick+=async(_,_)=>await _vm.HeartbeatAsync();Closed+=(_,_)=>{heartbeat.Stop();_updates?.Dispose();};
-        Opened+=async (_,_)=>{await _vm.InitializeAsync();ApplySettings();UpdateWorkspaceState();heartbeat.Start();InitializeUpdates();if(OperatingSystem.IsMacOS())App.RefreshMacMenu(this);};
+        Opened+=async (_,_)=>{await _vm.InitializeAsync();ApplySettings();ApplySavedWindowState();UpdateWorkspaceState();heartbeat.Start();InitializeUpdates();if(OperatingSystem.IsMacOS())App.RefreshMacMenu(this);};
         Closing+=async (_,e)=>{
             if(_closingSaved)return;e.Cancel=true;
             if(!await PrepareCloseAsync())return;
@@ -111,7 +111,11 @@ public sealed partial class MainWindow : Window
             var owner=OwnedWindows.LastOrDefault(w=>w.IsVisible)??(Window)this;
             if((!valid || _vm.Tabs.Any(t=>t.IsDirty || t.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain))) && !await DialogUi.ConfirmAsync(owner,"有尚未保存的 SQL 或未提交的数据改动。确定关闭并放弃本地改动？结果未知的事务仍需核对数据库。","放弃本地改动"))return false;
             if(!await HandleDirtyRedisTabsAsync(_vm.Tabs))return false;
-            try{_vm.Settings.Width=Width;_vm.Settings.Height=Height;CaptureWorkspaceLayout();await _vm.Store.SaveSettingsAsync(_vm.Settings);}
+            try{
+                _vm.Settings.WindowMaximized=WindowState==WindowState.Maximized;
+                if(!_vm.Settings.WindowMaximized){_vm.Settings.Width=Width;_vm.Settings.Height=Height;}
+                CaptureWorkspaceLayout();await _vm.Store.SaveSettingsAsync(_vm.Settings);
+            }
             catch(Exception ex){_vm.Log("布局保存失败："+ex.Message);}
             return true;
         }
@@ -120,7 +124,7 @@ public sealed partial class MainWindow : Window
     private void ApplySettings()
     {
         RequestedThemeVariant=_vm.Settings.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        Width=Math.Clamp(_vm.Settings.Width,1040,3840);Height=Math.Clamp(_vm.Settings.Height,680,2160);
+        ApplyWindowGeometry();
         _sidebarWidthBeforeCollapse=Math.Clamp(_vm.Settings.SidebarWidth,180,500);
         WorkspaceGrid.ColumnDefinitions[0].Width=new GridLength(SidebarPanel.IsVisible?_sidebarWidthBeforeCollapse:0);
         SetSqlSize(_vm.Settings.FontSize);SqlEditor.WordWrap=_vm.Settings.WordWrap;SqlEditor.ShowLineNumbers=_vm.Settings.LineNumbers;
@@ -133,6 +137,29 @@ public sealed partial class MainWindow : Window
         SqlHighlighting.Apply(SqlEditor,_vm.CurrentProfile?.Kind??DatabaseKind.MySQL,_vm.Settings.Dark,_vm.Settings.HighlightCurrentLine);
         if(StructureDdlEditor is not null&&_vm.Tab?.Connection is {} structureProfile)
             SqlHighlighting.Apply(StructureDdlEditor,structureProfile.Kind,_vm.Settings.Dark,false);
+    }
+    private void ApplyWindowGeometry()
+    {
+        double width=Math.Clamp(_vm.Settings.Width,1040,3840);
+        double height=Math.Clamp(_vm.Settings.Height,680,2160);
+        var screen=Screens.ScreenFromWindow(this)??Screens.Primary;
+        if(screen is not null)
+        {
+            var area=screen.WorkingArea;
+            double scale=screen.Scaling>0?screen.Scaling:1;
+            width=Math.Min(width,Math.Max(MinWidth,area.Width/scale));
+            height=Math.Min(height,Math.Max(MinHeight,area.Height/scale));
+            Width=width;Height=height;
+            int x=area.X+(int)Math.Max(0,(area.Width-width*scale)/2);
+            int y=area.Y+(int)Math.Max(0,(area.Height-height*scale)/2);
+            Position=new PixelPoint(x,y);
+        }
+        else { Width=width;Height=height; }
+    }
+    private void ApplySavedWindowState()
+    {
+        if(Screens.ScreenFromWindow(this) is null&&Screens.Primary is null)return;
+        WindowState=_vm.Settings.WindowMaximized?WindowState.Maximized:WindowState.Normal;
     }
     private int Size => int.Parse((PageSize.SelectedItem as ComboBoxItem)?.Content?.ToString()??"100");
     private async void NewConnection(object? sender,RoutedEventArgs e)
@@ -263,6 +290,7 @@ public sealed partial class MainWindow : Window
     private async void RunSelectionSql(object? sender,RoutedEventArgs e)=>await Run(selectionOnly:true);
     private async void RunCurrentStatement(object? sender,RoutedEventArgs e)
     {
+        if(RejectSqlOnRedisTab())return;
         if(string.IsNullOrWhiteSpace(SqlEditor.Text)){ReportSqlProblem("请输入要执行的 SQL。");return;}
         try{
             var statement=SqlTools.StatementAt(SqlEditor.Text,SqlEditor.CaretOffset,_vm.CurrentProfile?.Kind??DatabaseKind.MySQL,out int start,out int length);
@@ -273,6 +301,7 @@ public sealed partial class MainWindow : Window
     }
     private async void ExplainSql(object? sender,RoutedEventArgs e)
     {
+        if(RejectSqlOnRedisTab())return;
         if(string.IsNullOrWhiteSpace(SqlEditor.Text)){ReportSqlProblem("请输入要解释的 SQL。");return;}
         string sql;
         if(!string.IsNullOrWhiteSpace(SqlEditor.SelectedText))sql=SqlEditor.SelectedText;
@@ -298,6 +327,7 @@ public sealed partial class MainWindow : Window
     }
     private async Task Run(bool selectionOnly=false)
     {
+        if(RejectSqlOnRedisTab())return;
         if(_vm.Tab is {IsCatalogTab:true} or {IsStructureTab:true})
         {
             var ctx=_vm.CurrentProfile??_vm.Connection;

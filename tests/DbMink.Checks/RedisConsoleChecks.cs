@@ -85,6 +85,10 @@ internal static class RedisConsoleChecks
         WaitResult(vm.ExecuteRedisConsoleAsync(tab));
         check(st.Entries.Last().CommandText == "AUTH ****" && st.History.All(h => !h.Contains("super_secret_999")) && vm.Logs.All(l => !l.Contains("super_secret_999")),
             "AUTH password masked in entry command, history and application logs");
+        int entriesBeforeMaskedReplay = st.Entries.Count;
+        st.Input = "AUTH ****";
+        check(!WaitResult(vm.ExecuteRedisConsoleAsync(tab)) && st.Entries.Count == entriesBeforeMaskedReplay && st.LastSummary.Contains("脱敏"),
+            "replaying masked AUTH history is blocked until actual password is re-entered");
 
         // 停止长耗时并恢复（AC-030）
         server.CommandDelays["SLOWCMD"] = TimeSpan.FromSeconds(30);

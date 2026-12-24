@@ -76,11 +76,18 @@ public sealed partial class MainViewModel : Observable
     }
     public void Cancel() => _operation?.Cancel();
     public bool HasNoConnections=>Connections.Count==0&&Nodes.Count==0;
+    private static int ConnectionKindPriority(DatabaseKind kind)=>kind switch
+    {
+        DatabaseKind.MySQL=>0,DatabaseKind.PostgreSQL=>1,DatabaseKind.SqlServer=>2,DatabaseKind.TDengine=>3,DatabaseKind.Redis=>4,_=>5
+    };
     public void RebuildTree(string filter = "")
     {
         CancelObjectPaging();
         Nodes.Clear();
-        foreach(var p in Connections.Where(p=>string.IsNullOrWhiteSpace(filter) || p.Name.Contains(filter,StringComparison.OrdinalIgnoreCase))) {
+        // 按数据库类型优先排列，让同类型连接自然聚在一起（OrderBy 为稳定排序，保留同类型内的原有顺序）
+        var ordered=Connections.Where(p=>string.IsNullOrWhiteSpace(filter) || p.Name.Contains(filter,StringComparison.OrdinalIgnoreCase))
+            .OrderBy(p=>ConnectionKindPriority(p.Kind));
+        foreach(var p in ordered) {
             var node = new ObjectNode { Label = ConnectionNodeLabel(p), Profile = p, IsConnection=true, Kind=ObjectNodeKind.Connection, IsOpen=_connected.Contains(p.Id), IconColor=ConnectionIconColor(p) };
             node.Children.Add(new ObjectNode { Label="双击加载数据库",Profile=p,Kind=ObjectNodeKind.Hint,Loaded=true });
             Nodes.Add(node);
@@ -297,15 +304,16 @@ public sealed partial class MainViewModel : Observable
     }
     public async Task SaveProfileAsync(ConnectionProfile profile,Guid? replace=null)
     {
-        if(replace is {} replacedId)_redisFactory.ReleaseConnection(replacedId);
+        if(replace is {} replacedId){_redisFactory.ReleaseConnection(replacedId);DropRedisConsoleSessionsForProfile(replacedId);}
         await Guard(async ct=> {
             var next=Connections.Where(p=>p.Id!=replace).Append(profile).ToList();
             await Store.SaveConnectionsAsync(next); Connections.Clear(); foreach(var p in next) Connections.Add(p);
-            Connection=profile; RebuildTree(); Log("连接配置已加密保存。");
+            Connection=profile; RefreshRedisTabsForProfile(profile); RebuildTree(); Log("连接配置已加密保存。");
         });
     }
     public async Task DeleteProfileAsync(ConnectionProfile profile) => await Guard(async ct=> {
         _redisFactory.ReleaseConnection(profile.Id);
+        DropRedisConsoleSessionsForProfile(profile.Id);
         var next=Connections.Where(p=>p.Id!=profile.Id).ToList(); await Store.SaveConnectionsAsync(next);
         var queries=SavedQueries.Where(q=>q.ConnectionId==profile.Id).ToArray();
         foreach(var query in queries)SavedQueries.Remove(query);

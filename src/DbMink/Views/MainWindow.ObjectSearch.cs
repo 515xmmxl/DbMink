@@ -7,7 +7,20 @@ namespace DbMink.Views;
 
 public sealed partial class MainWindow
 {
-    private sealed record ObjectMatch(ObjectNode Node,string Path);
+    private sealed record ObjectMatch(ObjectNode Node,string Path)
+    {
+        public string Name=>Node.Label;
+        public string PathText=>Path.Length==0?"":Path.Replace(" / "," › ");
+        public string KindText=>Node.IsConnection?Node.Profile.Kind.DisplayName()
+            :Node.IsDatabase?"数据库":Node.IsTable?"表":Node.IsView?"视图"
+            :Node.IsColumn?"字段":Node.IsSavedQuery?"查询":Node.IsOtherObject?"对象":"";
+        public string BadgeText=>Node.IsConnection?Node.Profile.Kind.BadgeLetter()
+            :Node.IsDatabase?"D":Node.IsTable?"T":Node.IsView?"V"
+            :Node.IsColumn?"C":Node.IsSavedQuery?"Q":"O";
+        public string BadgeColor=>Node.IsConnection?Node.IconColor
+            :Node.IsDatabase?"#3E7FBF":Node.IsTable?"#2A8F5F":Node.IsView?"#7C5CD6"
+            :Node.IsColumn?"#8A94A6":Node.IsSavedQuery?"#BF6618":"#7C5CD6";
+    }
 
     private void FindObject(object? sender,RoutedEventArgs e)
     {
@@ -34,7 +47,7 @@ public sealed partial class MainWindow
                 var fullPath=path.Length==0?node.Label:path+" / "+node.Label;
                 if(!node.IsCategory && !node.IsQueryFolder && terms.Any(t=>node.Label.Contains(t,StringComparison.OrdinalIgnoreCase))
                     && terms.All(t=>fullPath.Contains(t,StringComparison.OrdinalIgnoreCase))){
-                    matches.Add(new(node,node.IsConnection?node.Profile.Kind.DisplayName():path));
+                    matches.Add(new(node,node.IsConnection?$"{node.Profile.Host}:{node.Profile.Port}":path));
                 }
                 Visit(node.Children,fullPath);
             }

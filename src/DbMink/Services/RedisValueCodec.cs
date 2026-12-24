@@ -28,6 +28,31 @@ public static class RedisValueCodec
         return (builder.ToString(), true);
     }
 
+    // 二进制行展示文本由 DecodeText 生成（\xNN 转义）；binaryEscaped=true 时按同一规则还原原始字节，避免保存时破坏二进制值
+    public static byte[] EncodeText(string text, bool binaryEscaped = false)
+    {
+        if (string.IsNullOrEmpty(text)) return Array.Empty<byte>();
+        if (!binaryEscaped) return Encoding.UTF8.GetBytes(text);
+        var bytes = new List<byte>(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\\' && i + 3 < text.Length && text[i + 1] == 'x'
+                && Uri.IsHexDigit(text[i + 2]) && Uri.IsHexDigit(text[i + 3]))
+            {
+                bytes.Add(Convert.ToByte(text.Substring(i + 2, 2), 16));
+                i += 3;
+            }
+            else if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                bytes.AddRange(Encoding.UTF8.GetBytes(text.Substring(i, 2)));
+                i++;
+            }
+            else bytes.AddRange(Encoding.UTF8.GetBytes(c.ToString()));
+        }
+        return bytes.ToArray();
+    }
+
     public static string ToHex(byte[] bytes) => Convert.ToHexString(bytes ?? Array.Empty<byte>());
 
     public static byte[] FromHex(string hex)

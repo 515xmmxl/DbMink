@@ -39,10 +39,23 @@ public sealed partial class MainViewModel
         return session;
     }
 
+    private void DropRedisConsoleSessionsForProfile(Guid profileId)
+    {
+        foreach (var tab in _redisConsoles.Keys.Where(t => t.Connection?.Id == profileId).ToList())
+            if (_redisConsoles.Remove(tab, out var session)) _ = session.DisposeAsync();
+    }
+
     public async Task<bool> ExecuteRedisConsoleAsync(QueryTab tab)
     {
         var state = GetRedisConsole(tab);
         if (state.Running || tab.Connection is not { } profile) return false;
+        if (_disconnected.Contains(profile.Id))
+        {
+            state.LastSummary = "该连接已断开，请先点击连接。";
+            Log(state.LastSummary, "Warn");
+            state.Notify();
+            return false;
+        }
 
         IReadOnlyList<IReadOnlyList<byte[]>> batch;
         try { batch = RedisCommandParser.ParseBatch(state.Input ?? ""); }
@@ -54,6 +67,13 @@ public sealed partial class MainViewModel
             return false;
         }
         if (batch.Count == 0) return false;
+        if (batch.Any(RedisCommandParser.HasMaskedSecret))
+        {
+            state.LastSummary = "命令包含已脱敏的 **** 占位符，请重新填写实际密码后再执行。";
+            Log(state.LastSummary, "Warn");
+            state.Notify();
+            return false;
+        }
 
         var dangerousMessages = new List<string>();
         foreach (var args in batch)
@@ -157,6 +177,7 @@ public sealed partial class MainViewModel
 
         state.Running = false;
         state.CurrentCts = null;
+        cts.Dispose();
         state.LastSummary = $"共 {executed} 条 · 成功 {executed - failed} · 失败 {failed}" + (userCancelled ? " · 已停止等待并恢复会话" : "");
         Log($"Redis 命令执行（db{state.CurrentDb}）· {state.LastSummary}", failed > 0 || userCancelled ? "Warn" : "Info");
         state.Notify();

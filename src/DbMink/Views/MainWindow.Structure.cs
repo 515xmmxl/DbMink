@@ -84,10 +84,10 @@ public sealed partial class MainWindow
     private async Task RunStructureLoadAsync(QueryTab tab, StructureTabData data, DbObject obj, ConnectionProfile profile)
     {
 
-        data.Cancellation?.Cancel();
-        data.Cancellation?.Dispose();
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var previous = data.Cancellation;
         data.Cancellation = cts;
+        previous?.Cancel();
         var ct = cts.Token;
         int version = ++data.Version;
         data.Loading = true;
@@ -124,13 +124,20 @@ public sealed partial class MainWindow
             if (version != data.Version) return;
             data.Error = "读取表结构超时，请点击刷新重试。";
         }
+        catch (Exception ex)
+        {
+            if (version != data.Version) return;
+            data.Error = "读取表结构失败：" + ex.Message;
+        }
         finally
         {
             if (version == data.Version)
             {
                 data.Loading = false;
+                if (ReferenceEquals(data.Cancellation, cts)) data.Cancellation = null;
                 if (ReferenceEquals(_vm.Tab, tab)) ApplyStructureTabToPanel(tab);
             }
+            cts.Dispose();
         }
     }
 
@@ -183,12 +190,11 @@ public sealed partial class MainWindow
         if (_vm.Tab is not { IsStructureTab: true, StructureObject: { } obj, Connection: { } profile }) return;
         if (!IsTableObject(obj)) { _vm.Log("视图或函数请在 SQL 编辑器中修改定义。", "Warn"); return; }
         await OpenDesigner(profile, obj);
-        if (_vm.Tab is { IsStructureTab: true } current) await LoadStructureAsync(current, forceReload: true);
     }
 
     private async Task RefreshStructureTabsForTableAsync(ConnectionProfile profile, DbObject table)
     {
-        foreach (var tab in _vm.Tabs.Where(t => t.IsStructureTab && t.StructureObject is { } so
+        foreach (var tab in _vm.Tabs.Where(t => t.IsStructureTab && t.Connection?.Id == profile.Id && t.StructureObject is { } so
                      && so.Database == table.Database && so.Schema == table.Schema && so.Name == table.Name).ToArray())
             await LoadStructureAsync(tab, forceReload: true);
     }
@@ -198,7 +204,8 @@ public sealed partial class MainWindow
         if (!_structureData.TryGetValue(tab, out var data)) return;
         data.Version++;
         data.Cancellation?.Cancel();
-        data.Cancellation?.Dispose();
+        data.Cancellation = null;
+        data.LoadTask = null;
         _structureData.Remove(tab);
     }
 }

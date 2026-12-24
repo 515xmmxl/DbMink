@@ -254,6 +254,14 @@ internal static class DatabaseFeatureChecks
         foreach(var kind in Enum.GetValues<DatabaseKind>())badgeVm.Connections.Add(new(){Name=kind.ToString(),Kind=kind});
         badgeVm.RebuildTree();
         check(badgeVm.Nodes.Select(n=>n.ConnectionBadgeText).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.ConnectionKindLabel).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.IconColor).Distinct().Count()==5,"connection tree badges, type labels and default colors are distinct for each database kind");
+        var sortVm=new MainViewModel(p=>new Probe(p));
+        sortVm.Connections.Add(new(){Name="redis-1",Kind=DatabaseKind.Redis});
+        sortVm.Connections.Add(new(){Name="mysql-a",Kind=DatabaseKind.MySQL});
+        sortVm.Connections.Add(new(){Name="td-1",Kind=DatabaseKind.TDengine});
+        sortVm.Connections.Add(new(){Name="pg-1",Kind=DatabaseKind.PostgreSQL});
+        sortVm.Connections.Add(new(){Name="mysql-b",Kind=DatabaseKind.MySQL});
+        sortVm.RebuildTree();
+        check(sortVm.Nodes.Select(n=>n.Label).SequenceEqual(new[]{"mysql-a","mysql-b","pg-1","td-1","redis-1"}),"connections auto-sort by database kind with same types adjacent and MySQL first");
         var customColorVm=new MainViewModel(p=>new Probe(p));customColorVm.Connections.Add(new(){Name="custom",Kind=DatabaseKind.MySQL,Color="#123456"});customColorVm.RebuildTree();
         check(customColorVm.Nodes[0].IconColor=="#123456"&&customColorVm.Nodes[0].ConnectionKindLabel=="MySQL"&&customColorVm.Nodes[0].ConnectionBadgeText=="M","custom connection color overrides badge color without hiding database kind");
         vm.RebuildTree("no-matching-connection");check(vm.Nodes.Count==0,"connection filtering leaves no empty group nodes");vm.RebuildTree();retainedConnection=vm.Nodes[0];
