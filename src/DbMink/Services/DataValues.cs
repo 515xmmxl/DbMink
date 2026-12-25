@@ -15,17 +15,16 @@ public static class DataValues
         sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float=>Convert.ToString(value,CultureInfo.InvariantCulture)!,
         _=>String(Convert.ToString(value,CultureInfo.InvariantCulture)??"",kind)};
     public static string String(string text,DatabaseKind kind)=>kind switch{
-        // 引入符字面量可强制转换，避免与列排序规则冲突；普通文本保持可读，含反斜杠或控制字符时才退回十六进制
+        // 普通文本输出标准单引号字面量；含反斜杠或控制字符时退回十六进制，避免受 SQL 转义模式影响
         DatabaseKind.MySQL=>MySqlString(text),
         DatabaseKind.PostgreSQL=>"E'"+text.Replace("\\","\\\\").Replace("'","''")+"'",
         DatabaseKind.SqlServer=>"N'"+text.Replace("'","''")+"'",
         _=>"'"+text.Replace("\\","\\\\").Replace("'","\\'")+"'"};
     private static string MySqlString(string text)
     {
-        if(text.Length==0)return "_utf8mb4''";
         if(text.Any(char.IsControl) || text.Contains('\\'))
-            return "_utf8mb4 X'"+Convert.ToHexString(Encoding.UTF8.GetBytes(text))+"'";
-        return "_utf8mb4'"+text.Replace("'","''")+"'";
+            return "X'"+Convert.ToHexString(Encoding.UTF8.GetBytes(text))+"'";
+        return "'"+text.Replace("'","''")+"'";
     }
     public static object? ForColumn(object? value,ColumnInfo column,DatabaseKind kind)
     {
