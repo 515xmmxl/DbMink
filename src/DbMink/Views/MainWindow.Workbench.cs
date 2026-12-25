@@ -79,6 +79,7 @@ public sealed partial class MainWindow
         bool table=_vm.Tab?.IsTableTab==true && !EditorPane.IsVisible && !aux;
         QueryActions.IsVisible=!aux && !table;
         TableActions.IsVisible=table;
+        ResultToolsPanel.IsVisible=!redisSpecial;
         StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
         ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
@@ -110,12 +111,13 @@ public sealed partial class MainWindow
     {
         if(_resultRows is null || !FlushGridEdits())return;
         var typeface=new Typeface(Results.FontFamily);
-        double Measure(string text)=>new FormattedText(text,System.Globalization.CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,typeface,12,Brushes.Black).WidthIncludingTrailingWhitespace;
+        double Measure(string text,double size=12)=>new FormattedText(text,System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,typeface,size,Brushes.Black).WidthIncludingTrailingWhitespace;
         for(int i=0;i<Results.Columns.Count;i++){
             if(Results.Columns[i] is not ResultTextColumn column)continue;
             // Allow for the header's sort indicator and the cell template's horizontal padding.
-            double width=Measure(column.Header?.ToString()??"")+60;
+            double headerWidth=Math.Max(Measure(column.HeaderName),Measure(column.HeaderType,10));
+            double width=headerWidth+60;
             var seen=new HashSet<string>();
             int samples=Math.Min(_resultRows.Count,500);
             for(int j=0;j<samples && width<360;j++){

@@ -27,6 +27,11 @@ public interface IEditableDbProvider
 {
     Task<int> ApplyChangesAsync(DbObject table,IReadOnlyList<RowChange> changes,CancellationToken ct);
 }
+// Optional capability for servers that expose schemas/namespaces (PostgreSQL).
+public interface ISchemaProvider
+{
+    Task<IReadOnlyList<string>> SchemasAsync(string database,CancellationToken ct);
+}
 // Optional capability for metadata that can be paged on the server. stableName=null means ordinary tables.
 public interface IPagedObjectProvider
 {

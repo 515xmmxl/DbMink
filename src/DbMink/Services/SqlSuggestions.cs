@@ -43,16 +43,18 @@ public sealed class SqlSuggestions
     public bool NeedsCatalog=>!_context.VariablePosition && _context.NextKeyword==null && (_context.Qualifier.Length>0 || _context.TablePosition ||
         _references.Count>0 || !_context.ColumnPosition && _context.Prefix.Length>0 && _context.Statement.TrimStart().Length>_context.Prefix.Length);
 
-    public IEnumerable<(DbObject Table,SqlTableReference Reference)> Tables(IDbProvider provider,IReadOnlyList<DbObject> catalog,DbObject? active)
+    public IEnumerable<(DbObject Table,SqlTableReference Reference)> Tables(IDbProvider provider,IReadOnlyList<DbObject> catalog,DbObject? active,string? defaultSchema=null)
     {
         bool Equal(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
         bool InSchema(DbObject o,string name)=>Equal(o.Schema,name)||Equal(o.Database,name);
         var objects=catalog.Where(o=>o.Kind is "表" or "视图" or "普通表" or "子表" or "超级表").ToArray();
+        bool scoped=!string.IsNullOrWhiteSpace(defaultSchema);
+        var visible=scoped?objects.Where(o=>Equal(o.Schema,defaultSchema!)).ToArray():objects;
         string qualifier=_context.Qualifier;
         bool qualified=qualifier.Length!=0;
         bool alias=qualified && _references.Any(r=>Equal(r.Alias,qualifier));
         if(_context.TablePosition || !alias && (qualified || !_context.ColumnPosition)){
-            var candidates=objects.Where(o=>Matches(o.Name) && (!qualified || InSchema(o,qualifier)));
+            var candidates=qualified?objects.Where(o=>Matches(o.Name) && InSchema(o,qualifier)):visible.Where(o=>Matches(o.Name));
             foreach(var group in candidates.GroupBy(o=>o.Name,StringComparer.OrdinalIgnoreCase)){
                 bool ambiguous=group.Count()>1 && !qualified;
                 foreach(var obj in group){
@@ -64,7 +66,8 @@ public sealed class SqlSuggestions
         if(_context.TablePosition)yield break;
         foreach(var reference in _references){
             if(qualified && !Equal(reference.Alias,qualifier))continue;
-            var matches=objects.Where(o=>Equal(o.Name,reference.Name)&&(reference.Schema.Length==0||InSchema(o,reference.Schema))).Take(2).ToArray();
+            var pool=scoped && reference.Schema.Length==0?visible:objects;
+            var matches=pool.Where(o=>Equal(o.Name,reference.Name)&&(reference.Schema.Length==0||InSchema(o,reference.Schema))).Take(2).ToArray();
             if(matches.Length==1)yield return (matches[0],reference);
         }
         if(_references.Count==0 && active!=null && (!qualified || Equal(active.Name,qualifier)))

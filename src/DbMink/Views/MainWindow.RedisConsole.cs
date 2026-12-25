@@ -80,6 +80,8 @@ public sealed partial class MainWindow
         await _vm.ExecuteRedisConsoleAsync(tab);
         _redisHistoryCursors[tab] = state.History.Count;
         RenderRedisConsole(tab);
+        UpdateConnectionControls();
+        _ = RefreshDatabasePicker();
     }
 
     private async void RedisConsoleRunClick(object? sender, RoutedEventArgs e) => await RunRedisConsoleFromUiAsync();

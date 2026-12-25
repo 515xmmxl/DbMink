@@ -36,7 +36,7 @@ public sealed class ObjectDesignerWindow : Window
     private bool _executing;
     private string Operation=>_operation.SelectedItem?.ToString()??"";
 
-    public ObjectDesignerWindow(IDbProvider provider,DatabaseKind kind,string database,DbObject? selected,Func<string,Task<bool>>? execute=null,bool createOnly=false)
+    public ObjectDesignerWindow(IDbProvider provider,DatabaseKind kind,string database,DbObject? selected,Func<string,Task<bool>>? execute=null,bool createOnly=false,string? defaultSchema=null)
     {
         _provider=provider;_kind=kind;_database=database;_selected=selected;_execute=execute;
         bool existing=selected is not null;
@@ -45,7 +45,7 @@ public sealed class ObjectDesignerWindow : Window
         Title=title+" · "+(selected?.ToString()??database);
         Width=1060;Height=740;MinWidth=874;MinHeight=586;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Classes.Add("dialog");DialogUi.EnableEscapeToClose(this);
-        _schema.Text=selected?.Schema??(kind==DatabaseKind.PostgreSQL?"public":kind==DatabaseKind.SqlServer?"dbo":"");
+        _schema.Text=selected?.Schema??(!string.IsNullOrWhiteSpace(defaultSchema)?defaultSchema:kind==DatabaseKind.PostgreSQL?"public":kind==DatabaseKind.SqlServer?"dbo":"");
         _name.Text=selected?.Name??"new_table";
         _schema.IsReadOnly=_name.IsReadOnly=existing;
         var actions=existing?new List<string>{"设计表"}:new List<string>{"创建表"};

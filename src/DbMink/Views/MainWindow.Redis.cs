@@ -210,12 +210,6 @@ public sealed partial class MainWindow
             await OpenRedisBrowserFlowAsync(node.Profile, db);
     }
 
-    private async Task OpenDefaultRedisBrowserFlowAsync(ConnectionProfile profile)
-    {
-        int db = int.TryParse(profile.Database, out int d) && d >= 0 ? d : 0;
-        await OpenRedisBrowserFlowAsync(profile, db);
-    }
-
     private async Task OpenRedisBrowserFlowAsync(ConnectionProfile profile, int db)
     {
         var tab = await _vm.OpenRedisBrowserAsync(profile, db);
@@ -223,6 +217,7 @@ public sealed partial class MainWindow
         {
             UpdateWorkspaceState();
             ShowRedisBrowserTab(tab);
+            _ = RefreshDatabasePicker();
         }
     }
 
@@ -230,6 +225,7 @@ public sealed partial class MainWindow
     {
         _vm.OpenRedisConsole(profile, db, prefill);
         UpdateWorkspaceState();
+        _ = RefreshDatabasePicker();
     }
 
     private void BuildRedisTreeContextMenu(ObjectNode node)
@@ -287,8 +283,10 @@ public sealed partial class MainWindow
             items.Add(new Separator());
             Add("刷新逻辑库列表", async () =>
             {
+                _redisDatabaseLists.Remove(node.Profile.Id);
                 var parent = FindRedisParentConnection(node);
                 if (parent is not null) { parent.Loaded = false; await _vm.ExpandAsync(parent); }
+                if (_vm.Connection?.Id == node.Profile.Id) await RefreshDatabasePicker(true);
             }, idle && open);
             Add("复制库编号", async () =>
             {

@@ -61,13 +61,25 @@ public sealed class TDengineProvider : IDbProvider,IPagedObjectProvider
         var meta = root.TryGetProperty("column_meta", out var metaElement) ? metaElement.EnumerateArray().ToArray() : [];
         var columns = meta.Select(x => x[0].GetString() ?? "").ToArray();
         var columnTypes = meta.Select(x => x.GetArrayLength() > 1 && x[1].ValueKind == JsonValueKind.String ? x[1].GetString() ?? "" : "").ToArray();
+        var displayTypes = meta.Select(x => x.GetArrayLength() > 1 ? TypeDisplayName(x[1]) : "").ToArray();
         var rows = new List<object?[]>(); bool truncated = false;
         if (root.TryGetProperty("data", out var data)) foreach (var row in data.EnumerateArray()) {
             if (rows.Count == limit) { truncated = true; break; }
             var cells=row.ValueKind==JsonValueKind.Object ? columns.Select(name=>row.GetProperty(name)).ToArray() : row.EnumerateArray().ToArray();
             rows.Add(cells.Select((cell,index) => ConvertValue(cell, index < columnTypes.Length ? columnTypes[index] : "")).ToArray());
         }
-        return new(columns, rows, 0, truncated);
+        return new(columns, rows, 0, truncated, null, null, displayTypes);
+    }
+    private static string TypeDisplayName(JsonElement value)
+    {
+        string raw=value.ValueKind==JsonValueKind.String?value.GetString()??"":value.ValueKind==JsonValueKind.Number?value.GetRawText():"";
+        if(string.IsNullOrWhiteSpace(raw))return "";
+        return raw.Trim().ToUpperInvariant() switch
+        {
+            "1"=>"BOOL","2"=>"TINYINT","3"=>"SMALLINT","4"=>"INT","5"=>"BIGINT","6"=>"FLOAT","7"=>"DOUBLE",
+            "8"=>"BINARY","9"=>"TIMESTAMP","10"=>"NCHAR","11"=>"JSON","12"=>"VARCHAR","13"=>"VARBINARY",
+            "14"=>"GEOMETRY","15"=>"DECIMAL",_=>raw
+        };
     }
     private static object? ConvertValue(JsonElement value,string type)
     {

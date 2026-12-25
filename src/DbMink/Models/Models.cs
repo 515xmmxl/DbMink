@@ -28,6 +28,7 @@ public sealed class ConnectionProfile
     public string Host { get; set; } = "localhost";
     public int Port { get; set; } = 3306;
     public string Database { get; set; } = "";
+    public string Schema { get; set; } = "";
     public string Username { get; set; } = "root";
     public string Password { get; set; } = "";
     public bool Ssl { get; set; }
@@ -53,7 +54,7 @@ public sealed record ColumnInfo(string Name, string Type, bool Nullable, bool Pr
     public string Extra { get; init; }="";
 }
 public sealed record IndexInfo(string Name, string Columns, string Kind);
-public sealed record QueryResult(IReadOnlyList<string> Columns, IReadOnlyList<object?[]> Rows, long Affected, bool Truncated, IReadOnlyList<Type>? Types = null, IReadOnlyList<int>? PreviewColumns = null);
+public sealed record QueryResult(IReadOnlyList<string> Columns, IReadOnlyList<object?[]> Rows, long Affected, bool Truncated, IReadOnlyList<Type>? Types = null, IReadOnlyList<int>? PreviewColumns = null, IReadOnlyList<string>? ColumnTypes = null);
 public sealed record QueryHistoryEntry(DateTimeOffset ExecutedAt,Guid ConnectionId,string ConnectionName,string Sql,long Elapsed,int Rows,string Database="")
 {
     public override string ToString()=>$"{ExecutedAt.ToLocalTime():MM-dd HH:mm}  {ConnectionName} · {Elapsed} ms · {Rows} 行";
@@ -76,7 +77,9 @@ public sealed class QueryTab : Observable
     public bool? EditorVisible { get; set; }
     private ConnectionProfile? _connection;
     public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value))Changed(nameof(ContextLabel));} }
-    public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}";
+    private string _schema="";
+    public string Schema { get=>_schema; set{if(Set(ref _schema,value))Changed(nameof(ContextLabel));} }
+    public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}"+(string.IsNullOrWhiteSpace(Schema)?"":" / "+Schema);
     private DbObject? _table;
     public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));}} }
     public bool IsCatalogTab { get; init; }

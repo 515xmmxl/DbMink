@@ -204,7 +204,7 @@ internal static class BrowseChecks
             grid.ContextMenu!.Close();
             Click("ClearFilterButton");
             grid.SelectedItem=rows[3];grid.SelectedItems.Add(rows[1]);Pump();
-            var copy=grid.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Header?.ToString()?.Contains("含列名")==true);
+            var copy=window.FindControl<MenuItem>("CopyMenu")!.Items.OfType<MenuItem>().Single(i=>i.Header?.ToString()?.Contains("含列名")==true);
             copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
             var copied=window.Clipboard!.GetTextAsync().GetAwaiter().GetResult();
             check(copied==string.Join(Environment.NewLine,"tenant\tid\tname\tcomputed","3\t1\trow 1\t0","3\t3\trow 3\t0"),"copy with headers follows visible order across multiple selected rows");
@@ -240,7 +240,7 @@ internal static class BrowseChecks
             check(search.Bounds.Width>=120 && window.FindControl<StackPanel>("FilterRows")!.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="FilterValue" && t.Bounds.Width>=120),
                 "both filters remain usable at minimum window width with a wide sidebar");
             vm.Tab=tab;Render();
-            var conn=window.FindControl<ComboBox>("ConnectionPicker")!;
+            var conn=window.FindControl<Button>("ConnectionPicker")!;
             var db=window.FindControl<ComboBox>("DatabasePicker")!;
             if(Environment.GetEnvironmentVariable("DBMINK_COMPACT_PREVIEW") is {Length:>0} compactPath){
                 using var frame=window.CaptureRenderedFrame();frame!.Save(compactPath);

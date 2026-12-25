@@ -66,9 +66,9 @@ internal static class RedisUiChecks
         var browserPanel = window.FindControl<Border>("RedisBrowserPanel")!;
         var tab = vm.Tab!;
         check(tab.IsRedisBrowserTab && browserPanel.IsVisible && !window.FindControl<Border>("EditorPane")!.IsVisible
-            && !window.FindControl<Grid>("ResultsPane")!.IsVisible && !window.FindControl<Grid>("ConnectionBar")!.IsVisible
+            && !window.FindControl<Grid>("ResultsPane")!.IsVisible && window.FindControl<Grid>("ConnectionBar")!.IsVisible
             && tab.Title == "Key 浏览 · db2",
-            "opening Redis db via tree displays RedisBrowserPanel and hides SQL panes");
+            "opening Redis db via tree displays RedisBrowserPanel and shared context bar without SQL panes");
         check(!window.FindControl<MenuItem>("ToolsCreateTable")!.IsEnabled && !window.FindControl<MenuItem>("QueryRunMenuItem")!.IsEnabled,
             "SQL menu items disabled on Redis browser tab");
 

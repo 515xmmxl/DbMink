@@ -26,7 +26,7 @@ public sealed partial class MainViewModel
             foreach(var stable in stables)
             {
                 var item=new ObjectNode{Label=stable,Profile=node.Profile,Database=database,Object=new DbObject(database,"",stable,"超级表"),Kind=ObjectNodeKind.Table};
-                item.Children.Add(new(){Label="展开查看字段",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
+                item.Children.Add(CreateLoadPlaceholder(node.Profile));
                 stableCategory.Children.Add(item);
             }
             node.Children.Add(stableCategory);
@@ -38,7 +38,7 @@ public sealed partial class MainViewModel
     private static ObjectNode CreateLazyCategory(ObjectNode parent,string database,string? stable,string label)
     {
         var category=new ObjectNode{Label=label,BaseLabel=label,Profile=parent.Profile,Database=database,Kind=ObjectNodeKind.Category,IsLazyCategory=true,ParentStable=stable};
-        category.Children.Add(new(){Label=stable is null?"展开加载普通表…":"展开加载子表…",Profile=parent.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
+        category.Children.Add(CreateLoadPlaceholder(parent.Profile));
         return category;
     }
     public async Task EnsureLazyCategoryAsync(ObjectNode category)
@@ -93,7 +93,7 @@ public sealed partial class MainViewModel
             {
                 if(!state.Names.Add(name))continue;
                 var item=new ObjectNode{Label=name,Profile=category.Profile,Database=category.Database,Object=new DbObject(category.Database!,"",name,kind,Parent:category.ParentStable??""),Kind=ObjectNodeKind.Table};
-                item.Children.Add(new(){Label="展开查看字段",Profile=category.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
+                item.Children.Add(CreateLoadPlaceholder(category.Profile));
                 category.Children.Add(item);
             }
             state.Offset=pageOffset+page.Names.Count;

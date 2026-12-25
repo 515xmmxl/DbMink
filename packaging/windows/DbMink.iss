@@ -37,4 +37,6 @@ Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Run]
+; 静默更新（/SILENT）完成后自动启动新版；交互安装仍保留完成页的运行勾选
+Filename: "{app}\DbMink.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{app}\DbMink.exe"; Description: "{cm:LaunchProgram,DbMink}"; Flags: nowait postinstall skipifsilent

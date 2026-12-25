@@ -7,7 +7,7 @@ using Microsoft.Data.SqlClient;
 using DbMink.Services;
 
 namespace DbMink.Providers;
-public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbProvider, IEditableDbProvider
+public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbProvider, IEditableDbProvider, ISchemaProvider
 {
     private DbConnection? _connection;
     public static void ClearPool(ConnectionProfile profile)
@@ -40,8 +40,25 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
     {
         if (_connection is not null) return _connection;
         var connection=CreateConnection();
-        try { await connection.OpenAsync(ct); _connection = connection; return connection; }
+        try
+        {
+            await connection.OpenAsync(ct);
+            if(profile.Kind==DatabaseKind.PostgreSQL)
+            {
+                // 每次打开会话都显式设置 search_path，避免连接池复用导致旧命名空间残留
+                await using var command=connection.CreateCommand();
+                command.CommandText=string.IsNullOrWhiteSpace(profile.Schema)?"RESET search_path":"SET search_path TO "+Quote(profile.Schema);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            _connection = connection; return connection;
+        }
         catch { await connection.DisposeAsync(); throw; }
+    }
+    public async Task<IReadOnlyList<string>> SchemasAsync(string database, CancellationToken ct)
+    {
+        if(profile.Kind!=DatabaseKind.PostgreSQL)return [];
+        var rows=(await Metadata("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema' ORDER BY CASE WHEN nspname=current_schema() THEN 0 ELSE 1 END, nspname",ct)).Rows;
+        return rows.Select(r=>Text(r[0])).ToArray();
     }
     public async Task TestAsync(CancellationToken ct) => await OpenAsync(ct);
     public string Quote(string name) => profile.Kind switch
@@ -93,6 +110,16 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
         };
     }
     public Task<QueryResult> QueryAsync(string sql, int limit, CancellationToken ct)=>RunQueryAsync(sql,[],limit,ct);
+    private static string[] ColumnTypeNames(DbDataReader reader)
+    {
+        var names=new string[reader.FieldCount];
+        for(int i=0;i<names.Length;i++)
+        {
+            try{names[i]=reader.GetDataTypeName(i)??"";}
+            catch{names[i]="";}
+        }
+        return names;
+    }
     private async Task<QueryResult> RunQueryAsync(string sql,IReadOnlyList<(string Name,object? Value)> parameters,int limit,CancellationToken ct)
     {
         var conn = await OpenAsync(ct);
@@ -111,7 +138,7 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
                 for (int i = 0; i < row.Length; i++) row[i] = await reader.IsDBNullAsync(i, ct) ? null : reader.GetValue(i);
                 rows.Add(row);
             }
-            return new(columns, rows, reader.RecordsAffected, truncated,types);
+            return new(columns, rows, reader.RecordsAffected, truncated,types,null,ColumnTypeNames(reader));
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {

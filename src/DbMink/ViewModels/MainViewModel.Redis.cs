@@ -156,6 +156,115 @@ public sealed partial class MainViewModel
         return true;
     }
 
+    public async Task<int> ReadRedisDatabaseCountAsync(ConnectionProfile profile, CancellationToken ct)
+    {
+        if (_disconnected.Contains(profile.Id)) return 0;
+        var session = _redisFactory.GetSharedSession(profile);
+        int count = await session.GetDatabaseCountAsync(ct);
+        return count > 0 ? count : 16;
+    }
+
+    private static void SyncRedisTabDatabase(QueryTab tab, int db)
+    {
+        tab.RedisDbIndex = db;
+        if (tab.Connection is not { } profile) return;
+        var target = db.ToString(CultureInfo.InvariantCulture);
+        if (profile.Database == target) return;
+        tab.Connection = CloneForDatabase(profile, target);
+    }
+
+    private static void ResetRedisBrowserForDatabase(RedisBrowserState state)
+    {
+        state.Version++;
+        state.SelectedKey = null;
+        state.Meta = null;
+        state.IsMissing = false;
+        state.LoadingDetail = false;
+        state.LoadingKeys = false;
+        state.LoadCts?.Cancel();
+        state.LoadCts = null;
+        state.LoadedKeys.Clear();
+        state.KeyItems.Clear();
+        state.ScanCursor = "0";
+        state.HasMore = false;
+        state.ExpandedGroup = null;
+        // 清空上一个逻辑库的详情缓存，避免空库仍显示旧 TTL 或旧集合数据
+        ResetRedisDetailSelection(state);
+        state.HashRows.Clear();
+        state.ListRows.Clear();
+        state.SetRows.Clear();
+        state.ZRows.Clear();
+        state.RawValueBytes = Array.Empty<byte>();
+        state.IsValueBinary = false;
+        state.TtlText = "—";
+        state.TtlInput = "";
+        state.OriginalTtlInput = "";
+        state.SuppressDirtySync = true;
+        state.EditText = "";
+        state.OriginalText = "";
+        state.DisplayValueText = "";
+        state.PreviewMessage = "";
+        state.SuppressDirtySync = false;
+        state.StatusMessage = "";
+        state.KeyCountText = "尚未加载";
+        state.Notify();
+    }
+
+    public async Task<bool> SelectRedisDatabaseAsync(int database)
+    {
+        if (database < 0) return false;
+        if (Tab is not { } tab || tab.Connection is not { } current) return false;
+        var profile = Connections.FirstOrDefault(c => c.Id == current.Id) ?? current;
+        if (_disconnected.Contains(profile.Id)) { Log("该连接已断开，请先点击连接。", "Warn"); return false; }
+        if (tab.IsRedisBrowserTab)
+        {
+            if (tab.RedisDbIndex == database) return true;
+            SyncRedisTabDatabase(tab, database);
+            tab.Title = $"Key 浏览 · db{database}";
+            tab.IsAuxDirty = false;
+            ResetRedisBrowserForDatabase(GetRedisBrowser(tab));
+            Log($"已切换逻辑库 · db{database}");
+            return await LoadRedisKeysAsync(tab, reset: true);
+        }
+        if (tab.IsRedisConsoleTab)
+        {
+            if (tab.RedisDbIndex == database) return true;
+            var state = GetRedisConsole(tab);
+            if (state.Running) { Log("当前有命令正在执行，请稍后再切换逻辑库。", "Warn"); return false; }
+            int previous = tab.RedisDbIndex;
+            SyncRedisTabDatabase(tab, database);
+            try
+            {
+                var session = GetOrCreateRedisConsoleSession(tab);
+                if (session.CurrentDatabase != database)
+                {
+                    var reply = await session.ExecuteAsync(new[] { Encoding.ASCII.GetBytes("SELECT"), Encoding.ASCII.GetBytes(database.ToString(CultureInfo.InvariantCulture)) }, CancellationToken.None);
+                    if (reply.Kind == RedisReplyKind.Error)
+                    {
+                        SyncRedisTabDatabase(tab, previous);
+                        state.CurrentDb = previous;
+                        Log($"切换逻辑库失败：{reply.Text}", "Warn");
+                        state.Notify();
+                        return false;
+                    }
+                }
+                state.CurrentDb = session.CurrentDatabase;
+            }
+            catch (Exception ex)
+            {
+                SyncRedisTabDatabase(tab, previous);
+                state.CurrentDb = previous;
+                Log("切换逻辑库失败：" + ex.Message, "Warn");
+                state.Notify();
+                return false;
+            }
+            state.Notify();
+            Log($"已切换逻辑库 · db{database}");
+            return true;
+        }
+        return false;
+    }
+
     public void ReleaseRedisBrowser(QueryTab tab)
     {
         if (_redisBrowsers.Remove(tab, out var state))
@@ -1192,9 +1301,9 @@ public sealed partial class MainViewModel
             node.IconColor = string.IsNullOrWhiteSpace(node.Profile.Color) ? node.Profile.Kind.DefaultColor() : node.Profile.Color;
             node.IsOpen = false;
             node.IsExpanded = false;
-            node.Loaded = true;
+            node.Loaded = false;
             node.Children.Clear();
-            node.Children.Add(new ObjectNode { Label = "打开连接后加载逻辑库", Profile = node.Profile, Kind = ObjectNodeKind.Hint, Loaded = true });
+            node.Children.Add(CreateLoadPlaceholder(node.Profile));
         }
         Log("已断开 Redis 连接 · " + profile.Name);
     }

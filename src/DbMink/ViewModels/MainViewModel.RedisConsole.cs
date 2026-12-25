@@ -130,7 +130,7 @@ public sealed partial class MainViewModel
                 if (!isErr && Encoding.ASCII.GetString(cmdArgs[0]).Equals("SELECT", StringComparison.OrdinalIgnoreCase))
                 {
                     state.CurrentDb = session.CurrentDatabase;
-                    tab.RedisDbIndex = session.CurrentDatabase;
+                    SyncRedisTabDatabase(tab, session.CurrentDatabase);
                     state.Notify();
                 }
 
@@ -172,7 +172,7 @@ public sealed partial class MainViewModel
         }
 
         state.CurrentDb = session.CurrentDatabase;
-        tab.RedisDbIndex = session.CurrentDatabase;
+        SyncRedisTabDatabase(tab, session.CurrentDatabase);
         while (state.Entries.Count > 200) state.Entries.RemoveAt(0);
 
         state.Running = false;

@@ -49,7 +49,8 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
                      type='application/octet-stream')
         attrs[f'{{{NS}}}os'] = 'windows' if rid.startswith('win') else 'macos'
         if rid.startswith('win'):
-            attrs[f'{{{NS}}}installerArguments'] = '/SILENT /SUPPRESSMSGBOXES /NORESTART'
+            # /SP- 关闭 Inno 启动确认提示，静默升级无需人工点击
+            attrs[f'{{{NS}}}installerArguments'] = '/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART'
             # WinSparkle accepts enclosure version attributes as well as item elements.
             attrs[f'{{{NS}}}version'] = version
             attrs[f'{{{NS}}}shortVersionString'] = version

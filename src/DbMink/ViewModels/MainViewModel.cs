@@ -82,16 +82,19 @@ public sealed partial class MainViewModel : Observable
     {
         DatabaseKind.MySQL=>0,DatabaseKind.PostgreSQL=>1,DatabaseKind.SqlServer=>2,DatabaseKind.TDengine=>3,DatabaseKind.Redis=>4,_=>5
     };
+    // 按数据库类型优先排列，同类型内按连接名称排序（如 172.16.66.183 排在 172.16.66.210 前）
+    public static IReadOnlyList<ConnectionProfile> SortConnections(IEnumerable<ConnectionProfile> connections)
+        =>connections.OrderBy(p=>ConnectionKindPriority(p.Kind)).ThenBy(p=>p.Name,StringComparer.CurrentCultureIgnoreCase).ToArray();
+    // 隐藏占位子节点只用于让 TreeView 显示展开箭头，展开时再按需加载真实子节点
+    public static ObjectNode CreateLoadPlaceholder(ConnectionProfile profile)=>new(){Profile=profile,Kind=ObjectNodeKind.Hint,Loaded=true,Visible=false};
     public void RebuildTree(string filter = "")
     {
         CancelObjectPaging();
         Nodes.Clear();
-        // 按数据库类型优先排列，让同类型连接自然聚在一起（OrderBy 为稳定排序，保留同类型内的原有顺序）
-        var ordered=Connections.Where(p=>string.IsNullOrWhiteSpace(filter) || p.Name.Contains(filter,StringComparison.OrdinalIgnoreCase))
-            .OrderBy(p=>ConnectionKindPriority(p.Kind));
+        var ordered=SortConnections(Connections.Where(p=>string.IsNullOrWhiteSpace(filter) || p.Name.Contains(filter,StringComparison.OrdinalIgnoreCase)));
         foreach(var p in ordered) {
             var node = new ObjectNode { Label = ConnectionNodeLabel(p), Profile = p, IsConnection=true, Kind=ObjectNodeKind.Connection, IsOpen=_connected.Contains(p.Id), IconColor=ConnectionIconColor(p) };
-            node.Children.Add(new ObjectNode { Label="双击加载数据库",Profile=p,Kind=ObjectNodeKind.Hint,Loaded=true });
+            node.Children.Add(CreateLoadPlaceholder(p));
             Nodes.Add(node);
         }
         Changed(nameof(HasNoConnections));
@@ -114,7 +117,7 @@ public sealed partial class MainViewModel : Observable
                 foreach(var column in columns)node.Children.Add(new(){Label=$"{(column.IsTag?"标签":column.PrimaryKey?"主键":"字段")}  {column.Name} : {column.Type}",Profile=node.Profile,Database=node.Database,Kind=ObjectNodeKind.Column,Loaded=true});
             } else if(node.Database is null) {
                 var databases = await provider.DatabasesAsync(ct); node.Children.Clear();
-                foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(new ObjectNode { Label="展开或右键打开",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true }); node.Children.Add(child); }
+                foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(CreateLoadPlaceholder(node.Profile)); node.Children.Add(child); }
             } else if(provider is IPagedObjectProvider paged && node.Profile.Kind==DatabaseKind.TDengine) {
                 await BuildObjectSkeletonAsync(node,paged,ct);
             } else {
@@ -125,7 +128,7 @@ public sealed partial class MainViewModel : Observable
                         bool tableObject=obj.Kind is "表" or "视图" or "普通表" or "子表" or "超级表";
                         var item=new ObjectNode { Label=obj.Name+(obj.Signature.Length>0?"("+obj.Signature+")":""),Profile=node.Profile,Database=node.Database,Object=obj,Loaded=!tableObject,
                             Kind=tableObject ? (obj.Kind=="视图"?ObjectNodeKind.View:ObjectNodeKind.Table) : ObjectNodeKind.Object };
-                        if(tableObject)item.Children.Add(new(){Label="展开查看字段",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});category.Children.Add(item);
+                        if(tableObject)item.Children.Add(CreateLoadPlaceholder(node.Profile));category.Children.Add(item);
                     }
                     node.Children.Add(category);
                 }
@@ -144,7 +147,8 @@ public sealed partial class MainViewModel : Observable
     {
         int number=1;
         while(Tabs.Any(t=>t.Title==$"查询 {number}"))number++;
-        var tab = new QueryTab { Title=table?.Name ?? $"查询 {number}",Connection=profile ?? CurrentProfile,Table=table };
+        var connection=profile ?? CurrentProfile;
+        var tab = new QueryTab { Title=table?.Name ?? $"查询 {number}",Connection=connection,Table=table,Schema=table?.Schema ?? connection?.Schema ?? "" };
         if(sql is not null) tab.Sql=sql;if(table is not null)tab.SavedSql=tab.Sql; Tabs.Add(tab); Tab=tab;
     }
     public void SelectTab(QueryTab? tab) { Tab=tab; if(tab?.Connection is not null) Connection=Connections.FirstOrDefault(c=>c.Id==tab.Connection.Id); ResultChanged?.Invoke(tab?.Result); }

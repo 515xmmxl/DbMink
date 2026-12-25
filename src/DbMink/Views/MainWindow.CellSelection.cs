@@ -379,9 +379,8 @@ public sealed partial class MainWindow
     private void GridContextRequested(object? sender,ContextRequestedEventArgs e)
     {
         var header=AncestorOrSelf<DataGridColumnHeader>(e.Source);
-        if(header is null)return;
-        var title=header.Content?.ToString()?.TrimEnd('↑','↓').Trim();
-        var column=Results.Columns.OfType<ResultTextColumn>().FirstOrDefault(c=>string.Equals(c.Header?.ToString()?.TrimEnd('↑','↓').Trim(),title,StringComparison.Ordinal));
+        if(header?.Content is not ResultColumnHeader headerContent)return;
+        var column=Results.Columns.OfType<ResultTextColumn>().FirstOrDefault(c=>string.Equals(c.HeaderName,headerContent.Name,StringComparison.Ordinal));
         if(column is null)return;
         if(_vm.Busy || !FlushGridEdits())return;
         SelectColumnCells(column);

@@ -33,7 +33,7 @@ public sealed partial class MainWindow
             if(report)
             {
                 var reason=session.ColumnReadOnlyReason(column.ColumnIndex)??"当前字段只读";
-                var name=column.ColumnIndex>=0&&column.ColumnIndex<session.Columns.Count?session.Columns[column.ColumnIndex].Name:column.Header?.ToString();
+                var name=column.ColumnIndex>=0&&column.ColumnIndex<session.Columns.Count?session.Columns[column.ColumnIndex].Name:column.HeaderName;
                 _vm.Log($"字段 {name} 只读：{reason}。","Warn");
             }
             return false;
@@ -324,13 +324,34 @@ public sealed partial class MainWindow
         var cells=hasCells?TargetCells():[];
         bool hasEditableCell=editable && cells.Any(c=>session!.CanEditColumn(c.Column));
         bool hasActive=TryGetActiveCell(out _,out var active);
+        bool tableTab=_vm.Tab?.IsTableTab==true;
+        bool browse=!_vm.Busy && _vm.Tab is {IsTableTab:true} tab && tab.Connection is {} profile && !_vm.IsClosed(profile);
+        var rows=hasCells?SelectedRows():[];
+        RefreshResultMenu.IsVisible=tableTab;
+        RefreshResultMenu.IsEnabled=browse;
         EditCellMenu.IsEnabled=editable && hasActive && session!.CanEditColumn(active.ColumnIndex);
         SetCellValueMenu.IsEnabled=editable && hasEditableCell;
         NullCellMenu.IsEnabled=editable && hasEditableCell;
         FillDownMenu.IsEnabled=editable && hasEditableCell && cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1);
         SelectColumnMenu.IsEnabled=!_vm.Busy && hasActive && _resultRows is {Count:>0};
-        CopySelectionMenu.IsEnabled=hasCells;
+        CopyCellMenu.IsEnabled=!_vm.Busy && hasActive;
+        CopySelectionMenu.IsEnabled=!_vm.Busy && hasCells;
+        CopyRowMenu.IsEnabled=CopyWithHeadersMenu.IsEnabled=CopyInsertMenu.IsEnabled=!_vm.Busy && rows.Length>0;
+        CopyUpdateMenu.IsEnabled=!_vm.Busy && editable && rows.Any(r=>r.Row.RowState!=DataRowState.Added)
+            && session!.Columns.Any(c=>c.PrimaryKey) && session.Columns.Any(c=>!c.PrimaryKey && !c.IsGenerated);
         PasteSelectionMenu.IsEnabled=editable && hasActive && _resultRows is {Count:>0};
+        ViewCellMenu.IsEnabled=!_vm.Busy && hasActive;
+        SizeColumnsMenu.IsEnabled=!_vm.Busy && _resultData is not null;
+        AddCellFilterMenu.IsEnabled=!_vm.Busy && hasActive;
+        FilterResultByCellMenu.IsEnabled=!_vm.Busy && hasActive && _resultData is not null;
+        ClearResultSearchMenu.IsVisible=_resultFilter.Length>0;
+        ClearResultSearchMenu.IsEnabled=!_vm.Busy && _resultFilter.Length>0;
+        bool canSort=!_vm.Busy && _resultData is not null && Results.Columns.Count>0;
+        bool hasSort=tableTab ? _vm.Tab!.Sort is not null : _sortMember is not null;
+        SortColumnMenu.IsEnabled=canSort;
+        SortColumnAscMenu.IsEnabled=SortColumnDescMenu.IsEnabled=canSort;
+        SortColumnResetMenu.IsEnabled=canSort && hasSort;
+        SortColumnResetMenu.Header=tableTab?"恢复默认排序（主键）":"还原排序";
     }
 
     private void UpdateSelectionActionStates()
@@ -349,6 +370,7 @@ public sealed partial class MainWindow
         CommitEditsButton.Classes.Set("primary",session is {PendingCount:>0});
         RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
         UpdateEditStatus();
+        UpdateSortMenuState();
     }
 
     private void UpdateEditStatus()

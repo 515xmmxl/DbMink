@@ -6,11 +6,47 @@ namespace DbMink.ViewModels;
 public sealed partial class MainViewModel
 {
     private readonly Dictionary<Guid,string> _selectedDatabases=new();
+    private readonly Dictionary<(Guid ProfileId,string Database),string> _selectedSchemas=new();
     private readonly Dictionary<(Guid,string),ConnectionProfile> _usedProfiles=new();
     public bool IsClosed(ConnectionProfile profile)=>_disconnected.Contains(profile.Id);
     public bool IsOpen(ConnectionProfile profile)=>_connected.Contains(profile.Id);
-    public ConnectionProfile DefaultProfile(ConnectionProfile profile)=>CloneForDatabase(profile,_selectedDatabases.GetValueOrDefault(profile.Id,profile.Database));
-    public ConnectionProfile? CurrentProfile=>Connection is not {} p?null:Tab?.Connection?.Id==p.Id?Tab.Connection:CloneForDatabase(p,_selectedDatabases.GetValueOrDefault(p.Id,p.Database));
+    public string SelectedSchema(Guid profileId,string database)=>_selectedSchemas.GetValueOrDefault((profileId,database),"");
+    public ConnectionProfile DefaultProfile(ConnectionProfile profile)
+    {
+        var database=_selectedDatabases.GetValueOrDefault(profile.Id,profile.Database);
+        var clone=CloneForDatabase(profile,database);
+        if(clone.Kind==DatabaseKind.PostgreSQL && string.IsNullOrWhiteSpace(clone.Schema))
+            clone.Schema=SelectedSchema(profile.Id,database);
+        return clone;
+    }
+    public ConnectionProfile? CurrentProfile
+    {
+        get
+        {
+            if(Connection is not {} p)return null;
+            if(Tab?.Connection?.Id==p.Id)return Tab.Connection;
+            var database=_selectedDatabases.GetValueOrDefault(p.Id,p.Database);
+            var clone=CloneForDatabase(p,database);
+            if(clone.Kind==DatabaseKind.PostgreSQL && string.IsNullOrWhiteSpace(clone.Schema))
+                clone.Schema=SelectedSchema(p.Id,database);
+            return clone;
+        }
+    }
+    public void SelectSchema(string schema,bool log=true)
+    {
+        if(Busy)throw new InvalidOperationException("请等待当前任务完成后再切换命名空间。");
+        var profile=Connection??throw new InvalidOperationException("请选择连接。");
+        if(profile.Kind!=DatabaseKind.PostgreSQL)return;
+        EnsureConnected(profile);
+        if(Tab is not {} tab || tab.Connection is null || tab.Connection.Id!=profile.Id)return;
+        var database=tab.Connection.Database;
+        _selectedSchemas[(profile.Id,database)]=schema;
+        var target=CloneForDatabase(tab.Connection,database);
+        target.Schema=schema;
+        tab.Connection=target;
+        tab.Schema=schema;
+        if(log)Log("当前命名空间 · "+schema);
+    }
     private static string ConnectionIconColor(ConnectionProfile p)=>string.IsNullOrWhiteSpace(p.Color)?p.Kind.DefaultColor():p.Color;
     private static string ConnectionNodeLabel(ConnectionProfile p)=>(p.Favorite?"★ ":"")+p.Name;
     public void RefreshConnectionVisuals(ConnectionProfile profile)
@@ -25,12 +61,20 @@ public sealed partial class MainViewModel
         if(clear)CancelObjectPaging(profile.Id);
         foreach(var node in Nodes.Where(n=>n.Profile.Id==profile.Id)){
             node.Label=ConnectionNodeLabel(profile);node.IconColor=ConnectionIconColor(profile);node.IsOpen=_connected.Contains(profile.Id);
-            if(clear){node.Loaded=false;node.Children.Clear();node.Children.Add(new(){Label="打开连接后加载数据库",Profile=profile,Kind=ObjectNodeKind.Hint,Loaded=true});}
+            if(clear){node.Loaded=false;node.Children.Clear();node.Children.Add(CreateLoadPlaceholder(profile));}
         }
     }
     public async Task<IReadOnlyList<string>> ReadDatabasesAsync(ConnectionProfile profile,CancellationToken ct)
     {
         EnsureConnected(profile);await using var provider=_createProvider(profile);var names=await provider.DatabasesAsync(ct);ct.ThrowIfCancellationRequested();EnsureConnected(profile);Connected(profile);return names;
+    }
+    public async Task<IReadOnlyList<string>> ReadSchemasAsync(ConnectionProfile profile,string database,CancellationToken ct)
+    {
+        EnsureConnected(profile);
+        if(profile.Kind!=DatabaseKind.PostgreSQL)return [];
+        await using var provider=_createProvider(CloneForDatabase(profile,database));
+        if(provider is not ISchemaProvider schemas)return [];
+        var names=await schemas.SchemasAsync(database,ct);ct.ThrowIfCancellationRequested();EnsureConnected(profile);return names;
     }
     public void SelectDatabase(string database)
     {
@@ -39,8 +83,9 @@ public sealed partial class MainViewModel
         if(Tab is {} tab){
             EnsureNoPendingEdits(tab);
             var target=CloneForDatabase(profile,database);
+            if(target.Kind==DatabaseKind.PostgreSQL)target.Schema=SelectedSchema(profile.Id,database);
             if(tab.IsTableTab)NewQuery(profile:target);
-            else{tab.Connection=target;tab.Result=null;tab.ResultSets=[];tab.ResultIndex=0;ResultChanged?.Invoke(null);}
+            else{tab.Connection=target;tab.Schema=target.Schema;tab.Result=null;tab.ResultSets=[];tab.ResultIndex=0;ResultChanged?.Invoke(null);}
         }
         _selectedDatabases[profile.Id]=database;Log("当前数据库 · "+database);
     }

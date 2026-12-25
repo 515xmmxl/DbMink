@@ -5,6 +5,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -51,12 +53,14 @@ public sealed partial class MainWindow : Window
         SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(DatabaseKind.MySQL,false);
         SqlEditor.TextChanged+=(_,_)=>{if(!_loading && _displayedTab is not null)_displayedTab.Sql=SqlEditor.Text;};
         _vm.ResultChanged+=ShowResult;
-        _vm.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainViewModel.Busy))UpdateEditControls();if(e.PropertyName is nameof(MainViewModel.Busy) or nameof(MainViewModel.ConnectionStatus))UpdateConnectionControls();if(e.PropertyName==nameof(MainViewModel.HasTab))UpdateWorkspaceState();};
-        Closed+=(_,_)=>{_databaseRequest?.Cancel();foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);_vm.ReleaseRedisBrowser(tab);}_vm.CancelObjectPaging();_ = _vm.ReleaseAllRedisSessionsAsync();};
+        _vm.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainViewModel.Busy))UpdateEditControls();if(e.PropertyName is nameof(MainViewModel.Busy) or nameof(MainViewModel.ConnectionStatus) or nameof(MainViewModel.Connection))UpdateConnectionControls();if(e.PropertyName==nameof(MainViewModel.HasTab))UpdateWorkspaceState();};
+        Closed+=(_,_)=>{_databaseRequest?.Cancel();_schemaRequest?.Cancel();foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);_vm.ReleaseRedisBrowser(tab);}_vm.CancelObjectPaging();_ = _vm.ReleaseAllRedisSessionsAsync();};
         Results.RowEditEnded+=(_,_)=>UpdateEditControls();
         Results.LoadingRow+=(_,e)=>e.Row.Header=(_gridOwner is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0)+e.Row.Index+1;
         Results.SelectionChanged+=(_,_)=>ResultSelectionChanged();
         Results.Sorting+=SortResults;
+        Results.LayoutUpdated+=(_,_)=>UpdateResultsFillerMask();
+        Results.SizeChanged+=(_,_)=>UpdateResultsFillerMask();
         Results.AddHandler(ContextRequestedEvent,(sender,e)=>{
             _filterSource=e.TryGetPosition(Results,out _)?ItemAt<ResultRow>(e.Source):null;
         },RoutingStrategies.Tunnel,handledEventsToo:true);
@@ -68,6 +72,7 @@ public sealed partial class MainWindow : Window
             if(item.DataContext is not ObjectNode node||!item.GetVisualAncestors().Contains(ObjectTree))return;
             node.IsExpanded=item.IsExpanded;
             if(!item.IsExpanded){if(node.IsDatabase)node.IsOpen=false;return;}
+            if(node.IsConnection&&!_vm.IsOpen(node.Profile)&&!node.Loaded&&!await EnsureConnectionOpenForTreeAsync(node)){node.IsExpanded=false;return;}
             if(node.IsLazyCategory){await _vm.EnsureLazyCategoryAsync(node);return;}
             if(!node.Loaded&&!_vm.Busy)await _vm.ExpandAsync(node);
             if(node.IsDatabase)node.IsOpen=true;
@@ -212,24 +217,56 @@ public sealed partial class MainWindow : Window
         ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);
         UpdateWorkspaceState();
     }
+    private void QueryTabsMenuOpening(object? sender,System.ComponentModel.CancelEventArgs e)
+    {
+        var current=QueryTabs.SelectedItem as QueryTab??_vm.Tab;
+        int index=current is null?-1:_vm.Tabs.IndexOf(current);
+        bool idle=!_vm.Busy;
+        CloseTabMenu.IsEnabled=idle&&index>=0;
+        CloseLeftTabsMenu.IsEnabled=idle&&index>0;
+        CloseRightTabsMenu.IsEnabled=idle&&index>=0&&index<_vm.Tabs.Count-1;
+        CloseOtherTabsMenu.IsEnabled=idle&&_vm.Tabs.Count>1;
+        CloseAllTabsMenu.IsEnabled=idle&&_vm.Tabs.Count>0;
+    }
     private async void CloseOtherTabs(object? sender,RoutedEventArgs e)
     {
-        if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
-        if(_vm.Tab is not {} keep)return;
-        var closing=_vm.Tabs.Where(t=>!ReferenceEquals(t,keep)).ToArray();
-        if(closing.Any(HasLocalChanges)&&!await Confirm("其他查询页存在未保存脚本或未提交数据。确定关闭并放弃这些改动？","关闭其它页"))return;
-        if(!await HandleDirtyRedisTabsAsync(closing))return;
-        foreach(var tab in closing){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
-        UpdateWorkspaceState();
+        var current=QueryTabs.SelectedItem as QueryTab??_vm.Tab;
+        if(current is null)return;
+        await CloseTabsForMenuAsync(_vm.Tabs.Where(t=>!ReferenceEquals(t,current)).ToArray(),"其他标签","关闭其它标签");
+    }
+    private async void CloseLeftTabs(object? sender,RoutedEventArgs e)
+    {
+        var current=QueryTabs.SelectedItem as QueryTab??_vm.Tab;
+        if(current is null)return;
+        int index=_vm.Tabs.IndexOf(current);
+        if(index<0)return;
+        await CloseTabsForMenuAsync(_vm.Tabs.Take(index).ToArray(),"左侧标签","关闭左侧标签");
+    }
+    private async void CloseRightTabs(object? sender,RoutedEventArgs e)
+    {
+        var current=QueryTabs.SelectedItem as QueryTab??_vm.Tab;
+        if(current is null)return;
+        int index=_vm.Tabs.IndexOf(current);
+        if(index<0)return;
+        await CloseTabsForMenuAsync(_vm.Tabs.Skip(index+1).ToArray(),"右侧标签","关闭右侧标签");
     }
     private async void CloseAllTabs(object? sender,RoutedEventArgs e)
     {
+        await CloseTabsForMenuAsync(_vm.Tabs.ToArray(),"部分标签","全部关闭");
+    }
+    private async Task CloseTabsForMenuAsync(IReadOnlyList<QueryTab> closing,string scope,string confirmTitle)
+    {
         if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
-        if(_vm.Tabs.Count==0)return;
-        if((!FlushGridEdits()||_vm.Tabs.Any(HasLocalChanges))&&!await Confirm("部分查询页存在未保存脚本或未提交数据。确定全部关闭并放弃这些改动？","全部关闭"))return;
-        if(!await HandleDirtyRedisTabsAsync(_vm.Tabs))return;
-        foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
-        _vm.Tabs.Clear();_vm.Tab=null;
+        var targets=closing.Where(t=>_vm.Tabs.Contains(t)).Distinct().ToArray();
+        if(targets.Length==0)return;
+        if(!FlushGridEdits())return;
+        if(targets.Any(HasLocalChanges)&&!await Confirm($"{scope}存在未保存脚本或未提交数据。确定关闭并放弃这些改动？",confirmTitle))return;
+        if(!await HandleDirtyRedisTabsAsync(targets))return;
+        var active=_vm.Tab;
+        int activeIndex=active is null?0:Math.Max(0,_vm.Tabs.IndexOf(active));
+        bool activeClosing=active is not null&&targets.Contains(active);
+        foreach(var tab in targets){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
+        if(activeClosing)_vm.Tab=_vm.Tabs.Count==0?null:_vm.Tabs[Math.Min(activeIndex,_vm.Tabs.Count-1)];
         UpdateWorkspaceState();
     }
     private static bool HasLocalChanges(QueryTab tab)=>tab.IsDirty||tab.Edits is {} edits&&(edits.PendingCount>0||edits.CommitUncertain);
@@ -258,33 +295,12 @@ public sealed partial class MainWindow : Window
         if(_displayedTab is not null)QueryTabs.ScrollIntoView(_displayedTab);
         _=RefreshDatabasePicker();
     }
-    private bool _suppressConnectionSwitch;
     private void SetConnectionContextSilently(ConnectionProfile profile)
     {
-        _suppressConnectionSwitch=true;
-        try{_vm.Connection=profile;}finally{_suppressConnectionSwitch=false;}
+        _vm.Connection=profile;
         SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(profile.Kind,_vm.Settings.Dark);
+        UpdateConnectionControls();
         _=RefreshDatabasePicker();
-    }
-    private void ChangeConnection(object? sender,SelectionChangedEventArgs e)
-    {
-        if(_vm.Connection is null||_suppressConnectionSwitch)return;
-        if(_vm.Connection.Kind == DatabaseKind.Redis)
-        {
-            if(_vm.Tab is not {IsRedisBrowserTab:true} && _vm.Tab is not {IsRedisConsoleTab:true})
-                _ = OpenDefaultRedisBrowserFlowAsync(_vm.Connection);
-            return;
-        }
-        SqlEditor.SyntaxHighlighting=SqlHighlighting.Create(_vm.Connection.Kind,_vm.Settings.Dark);
-        if(_displayedTab is not null && _displayedTab.Connection?.Id!=_vm.Connection.Id){
-            if(!FlushGridEdits() || _displayedTab.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain)){
-                _vm.Log("请先提交或撤销当前页的数据改动，再切换连接。");_vm.Connection=_vm.Connections.FirstOrDefault(p=>p.Id==_displayedTab.Connection?.Id);return;
-            }
-            var target=_vm.DefaultProfile(_vm.Connection);
-            if(_displayedTab.IsTableTab)_vm.NewQuery(profile:target);
-            else{_displayedTab.Connection=target;_displayedTab.Result=null;_displayedTab.ResultSets=[];_displayedTab.ResultIndex=0;ShowResult(null);}
-        }
-        CancelCompletion();_=RefreshDatabasePicker();
     }
     private async void RunSql(object? sender,RoutedEventArgs e)=>await Run();
     private async void RunSelectionSql(object? sender,RoutedEventArgs e)=>await Run(selectionOnly:true);
@@ -357,6 +373,8 @@ public sealed partial class MainWindow : Window
             }catch(FormatException ex){ReportSqlProblem(ex.Message);return;}
         }
         await _vm.ExecuteAsync(sql,lineOffset:baseLine);
+        UpdateConnectionControls();
+        if(_vm.Connection?.Kind==DatabaseKind.PostgreSQL&&_vm.Tab is {IsQueryTab:true})_=RefreshDatabasePicker();
         if(_vm.LastScriptErrorLine is not null||_vm.Status.StartsWith("操作失败：")){TaskLogPanel.IsVisible=true;TaskLogPanel.IsExpanded=true;}
         if(_vm.LastScriptErrorLine is {} line){line=Math.Clamp(line,1,SqlEditor.Document.LineCount);SqlEditor.CaretOffset=SqlEditor.Document.GetLineByNumber(line).Offset;SqlEditor.ScrollToLine(line);}
     }
@@ -384,6 +402,16 @@ public sealed partial class MainWindow : Window
         ObjectTree.SelectedItem=node;
         await OpenSelected();
         await ExpandTreeNodeAsync(node);
+    }
+    private async Task<bool> EnsureConnectionOpenForTreeAsync(ObjectNode node)
+    {
+        if(_vm.Busy)return false;
+        if(node.Profile.Kind==DatabaseKind.Redis)return _vm.IsOpen(node.Profile)||await _vm.ConnectRedisAsync(node.Profile);
+        SetConnectionContextSilently(node.Profile);
+        if(!_vm.IsOpen(node.Profile))await _vm.ConnectAsync();
+        if(!_vm.IsOpen(node.Profile))return false;
+        await RefreshDatabasePicker();
+        return true;
     }
     private async void OpenNodeMenu(object? sender,RoutedEventArgs e)=>await OpenSelected();
     private async Task OpenSelected()
@@ -442,7 +470,6 @@ public sealed partial class MainWindow : Window
         _gridOwner=_vm.Tab;
         SyncPageControls();
         ResultPicker.IsVisible=_vm.Tab?.ResultSets.Count>1;
-        CopyUpdateMenu.IsEnabled=_vm.Tab is {IsTableTab:true,Edits:not null};
         _loadingResults=true;
         ResultPicker.ItemsSource=_vm.Tab?.ResultSets.Select((r,i)=>$"结果 {i+1} · {r.Rows.Count} 行").ToArray();
         ResultPicker.SelectedIndex=_vm.Tab?.ResultIndex??-1;
@@ -452,20 +479,78 @@ public sealed partial class MainWindow : Window
         Results.ItemsSource=null;
         _resultRows?.Dispose();_resultRows=null;_sortMember=null;
         Results.Columns.Clear();_resultData=new DataTable();_resultTruncated=false;
-        if(result is null){Results.ItemsSource=null;UpdateResultCount();UpdateEditControls();return;}
+        if(result is null){Results.ItemsSource=null;UpdateResultCount();UpdateEditControls();UpdateResultsFillerMask();return;}
         _resultData=_vm.Tab?.Edits?.Data??ResultTable.Create(result);
         _resultData.CaseSensitive=false;_resultTruncated=result.Truncated;
         var previews=_vm.Tab?.PreviewColumns;
+        var headerTemplate=this.TryFindResource("ResultColumnHeaderTemplate",out var templateResource)?templateResource as IDataTemplate:null;
+        var tableColumns=_vm.Tab?.TableColumns;
         for(int i=0;i<result.Columns.Count;i++){
             var type=_resultData.Columns[i].DataType;
             var converter=type==typeof(DateTime)||type==typeof(DateTimeOffset)||type==typeof(DateOnly)?DateTimeValueConverter.Instance:null;
-            Results.Columns.Add(new ResultTextColumn{ColumnIndex=i,Header=result.Columns[i],DisplayConverter=converter,Previewed=previews?.Contains(i)==true,Binding=new Binding("["+i+"]"){Mode=BindingMode.TwoWay,Converter=converter,ConverterParameter=type},IsReadOnly=_vm.Tab?.Edits is not {} edits || !edits.CanEditColumn(i),CanUserSort=true,SortMemberPath="c"+i,Width=new DataGridLength(150)});
+            var fallbackType=result.Types is { } resultTypes&&i<resultTypes.Count?resultTypes[i]:null;
+            Results.Columns.Add(new ResultTextColumn{ColumnIndex=i,Header=new ResultColumnHeader(result.Columns[i],ColumnTypeLabel(result,tableColumns,i,fallbackType)),HeaderTemplate=headerTemplate,DisplayConverter=converter,Previewed=previews?.Contains(i)==true,Binding=new Binding("["+i+"]"){Mode=BindingMode.TwoWay,Converter=converter,ConverterParameter=type},IsReadOnly=_vm.Tab?.Edits is not {} edits || !edits.CanEditColumn(i),CanUserSort=true,SortMemberPath="c"+i,Width=new DataGridLength(150)});
         }
         _resultRows=new ResultRows(_resultData.DefaultView);Results.ItemsSource=_resultRows;
         RestoreGridState(result);
         UpdateSortHeaders(result);
         UpdateResultCount();
         UpdateEditControls();
+        UpdateResultsFillerMask();
+    }
+    private static string ColumnTypeLabel(QueryResult result,IReadOnlyList<ColumnInfo>? tableColumns,int index,Type? fallbackType)
+    {
+        if(tableColumns is {Count:>0}&&index<tableColumns.Count&&!string.IsNullOrWhiteSpace(tableColumns[index].Type))
+            return tableColumns[index].Type;
+        if(result.ColumnTypes is {Count:>0}&&index<result.ColumnTypes.Count&&!string.IsNullOrWhiteSpace(result.ColumnTypes[index]))
+            return result.ColumnTypes[index].Trim();
+        return TypeDisplayName(fallbackType);
+    }
+    private static string TypeDisplayName(Type? type)
+    {
+        if(type is null)return "";
+        if(type==typeof(string))return "string";
+        if(type==typeof(int))return "int";
+        if(type==typeof(long))return "long";
+        if(type==typeof(short))return "short";
+        if(type==typeof(byte))return "byte";
+        if(type==typeof(sbyte))return "sbyte";
+        if(type==typeof(ushort))return "ushort";
+        if(type==typeof(uint))return "uint";
+        if(type==typeof(ulong))return "ulong";
+        if(type==typeof(bool))return "bool";
+        if(type==typeof(decimal))return "decimal";
+        if(type==typeof(double))return "double";
+        if(type==typeof(float))return "float";
+        if(type==typeof(DateTime))return "datetime";
+        if(type==typeof(DateTimeOffset))return "datetimeoffset";
+        if(type==typeof(DateOnly))return "date";
+        if(type==typeof(TimeOnly))return "time";
+        if(type==typeof(TimeSpan))return "timespan";
+        if(type==typeof(Guid))return "guid";
+        if(type==typeof(byte[]))return "binary";
+        return type.Name.ToLowerInvariant();
+    }
+    private bool _fillerMaskVisible;
+    private Thickness _fillerMaskMargin;
+    private void UpdateResultsFillerMask()
+    {
+        if(ResultsFillerMask is null||Results is null||!Results.IsVisible)return;
+        var columns=DisplayColumns();
+        double total=0;
+        foreach(var column in columns)total+=Math.Max(0,column.ActualWidth);
+        double rowHeader=Results.HeadersVisibility.HasFlag(DataGridHeadersVisibility.Row)?Results.RowHeaderWidth:0;
+        double rightInset=0;
+        foreach(var bar in Results.GetVisualDescendants().OfType<ScrollBar>())
+            if(bar.IsEffectivelyVisible&&bar.Orientation==Orientation.Vertical)rightInset=Math.Max(rightInset,bar.Bounds.Width);
+        double available=Math.Max(0,Results.Bounds.Width-rightInset);
+        double lastRight=Math.Max(0,rowHeader+total);
+        bool show=total>0&&lastRight<available-1;
+        var margin=new Thickness(show?lastRight:0,0,show?rightInset:0,0);
+        if(show==_fillerMaskVisible&&margin==_fillerMaskMargin)return;
+        _fillerMaskVisible=show;_fillerMaskMargin=margin;
+        ResultsFillerMask.IsVisible=show;
+        ResultsFillerMask.Margin=margin;
     }
     private bool _loadingResults;
     private bool _loadingSearch;
@@ -530,7 +615,7 @@ public sealed partial class MainWindow : Window
         var filter=ResultFilter.Exact(_resultData,index,row[index]);
         if(filter is null){_vm.Log("二进制字段不支持按单元格值筛选。","Warn");return;}
         _loadingSearch=true;ResultSearch.Text="";_loadingSearch=false;
-        if(ApplyResultFilter(filter))_vm.Log($"已按 {Results.Columns[index].Header} 列的单元格值筛选结果。");
+        if(ApplyResultFilter(filter))_vm.Log($"已按 {(Results.Columns[index] is ResultTextColumn c?c.HeaderName:Results.Columns[index].Header?.ToString())} 列的单元格值筛选结果。");
     }
     private void ChangeResult(object? sender,SelectionChangedEventArgs e)
     {

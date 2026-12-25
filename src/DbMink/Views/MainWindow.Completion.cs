@@ -73,7 +73,9 @@ public sealed partial class MainWindow
                         if(_objectSuggestions.Count>20){_objectSuggestions.Clear();_columnSuggestions.Clear();}
                         _objectSuggestions[key]=cached;
                     }
-                    foreach(var (table,reference) in suggestions.Tables(provider,cached.Objects,tab?.Table)){
+                    IReadOnlyList<DbObject> catalog=cached.Objects;
+                    string? defaultSchema=profile.Kind==DatabaseKind.PostgreSQL?profile.Schema:null;
+                    foreach(var (table,reference) in suggestions.Tables(provider,catalog,tab?.Table,defaultSchema)){
                         string columnKey=key+"|"+table.Schema+"|"+table.Name;
                         if(!_columnSuggestions.TryGetValue(columnKey,out var columns)||DateTime.UtcNow-columns.Time>TimeSpan.FromSeconds(60)){
                             columns=(DateTime.UtcNow,await provider.ColumnsAsync(table,deadline.Token));

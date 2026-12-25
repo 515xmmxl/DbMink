@@ -7,12 +7,22 @@ using DbMink.Services;
 
 namespace DbMink.Views;
 
+public sealed record ResultColumnHeader(string Name,string Type,bool Sorted=false,bool Ascending=true)
+{
+    public bool HasType=>!string.IsNullOrWhiteSpace(Type);
+    public string DisplayName=>Sorted?$"{Name} {(Ascending?"↑":"↓")}":Name;
+    public string ToolTipText=>HasType?$"{Name} · {Type}":Name;
+    public override string ToString()=>DisplayName;
+}
+
 // NULL is a display label, never an editor value to write back to the DataRow.
 internal sealed class ResultTextColumn : DataGridTextColumn
 {
     public int ColumnIndex { get; init; }
     public IValueConverter? DisplayConverter { get; init; }
     public bool Previewed { get; init; }
+    public string HeaderName=>Header is ResultColumnHeader header?header.Name:Header?.ToString()??"";
+    public string HeaderType=>Header is ResultColumnHeader header?header.Type:"";
     internal string CellText(DataRow? row)
     {
         if(row is null || row.RowState is DataRowState.Deleted or DataRowState.Detached)return "";

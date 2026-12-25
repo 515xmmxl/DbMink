@@ -21,13 +21,13 @@ public sealed partial class RelationalProvider
         var connection=await OpenAsync(ct);await using var command=connection.CreateCommand();command.CommandText=sql;command.CommandTimeout=0;
         await using var reader=await command.ExecuteReaderAsync(ct);var results=new List<QueryResult>();
         do{
-            var columns=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetFieldType).ToArray();
+            var columns=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetFieldType).ToArray();var columnTypes=ColumnTypeNames(reader);
             var rows=new List<object?[]>();bool truncated=false;
             while(await reader.ReadAsync(ct)){
                 if(rows.Count>=limit){truncated=true;continue;}
                 var values=new object?[reader.FieldCount];for(int i=0;i<values.Length;i++)values[i]=await reader.IsDBNullAsync(i,ct)?null:reader.GetValue(i);rows.Add(values);
             }
-            results.Add(new(columns,rows,reader.RecordsAffected,truncated,types));
+            results.Add(new(columns,rows,reader.RecordsAffected,truncated,types,null,columnTypes));
             if(results.Count>100)throw new InvalidOperationException("一次最多保留 100 个结果集，请拆分脚本。");
         }while(await reader.NextResultAsync(ct));
         return results;
@@ -37,12 +37,12 @@ public sealed partial class RelationalProvider
         if(batchSize is <1 or >10000)throw new ArgumentOutOfRangeException(nameof(batchSize));
         var connection=await OpenAsync(ct);await using var command=connection.CreateCommand();command.CommandText=sql;command.CommandTimeout=0;
         await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
-        var columns=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetFieldType).ToArray();var rows=new List<object?[]>();
+        var columns=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetFieldType).ToArray();var columnTypes=ColumnTypeNames(reader);var rows=new List<object?[]>();
         while(await reader.ReadAsync(ct)){
             var values=new object?[reader.FieldCount];for(int i=0;i<values.Length;i++)values[i]=await reader.IsDBNullAsync(i,ct)?null:reader.GetValue(i);rows.Add(values);
-            if(rows.Count==batchSize){yield return new(columns,rows,0,false,types);rows=[];}
+            if(rows.Count==batchSize){yield return new(columns,rows,0,false,types,null,columnTypes);rows=[];}
         }
-        if(rows.Count>0 || reader.FieldCount>0)yield return new(columns,rows,0,false,types);
+        if(rows.Count>0 || reader.FieldCount>0)yield return new(columns,rows,0,false,types,null,columnTypes);
     }
     public async Task<long> InsertRowsAsync(DbObject table,IReadOnlyList<string> columns,IAsyncEnumerable<object?[]> rows,IProgress<TransferProgress>? progress,CancellationToken ct)
     {

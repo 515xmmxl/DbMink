@@ -10,18 +10,46 @@ namespace DbMink.Views;
 public sealed partial class MainWindow
 {
     private bool _loadingDatabases;
+    private bool _loadingSchemas;
     private CancellationTokenSource? _databaseRequest;
+    private CancellationTokenSource? _schemaRequest;
     private readonly Dictionary<Guid,IReadOnlyList<string>> _databaseLists=new();
+    private readonly Dictionary<Guid,IReadOnlyList<string>> _redisDatabaseLists=new();
+    private readonly Dictionary<(Guid ProfileId,string Database),IReadOnlyList<string>> _schemaLists=new();
     private void UpdateConnectionControls()
     {
-        if(DatabasePicker is null)return;var p=_vm.Connection;
+        if(DatabasePicker is null)return;
+        UpdateConnectionPickerDisplay();
+        var p=_vm.Connection;
         ConnectionDot.Fill=Avalonia.Media.Brush.Parse(p is null?"#8C99AA":_vm.IsClosed(p)?"#D86B55":_vm.IsOpen(p)?"#24A36B":"#8C99AA");
-        DatabasePicker.IsEnabled=p is not null&&p.Kind!=DatabaseKind.Redis&&!_vm.IsClosed(p)&&!_vm.Busy;
+        bool available=p is not null&&!_vm.IsClosed(p)&&!_vm.Busy;
+        bool redis=p?.Kind==DatabaseKind.Redis;
+        DatabasePicker.PlaceholderText=redis?"选择逻辑库":"选择数据库";
+        DatabasePicker.IsEnabled=available;
+        bool showSchema=p?.Kind==DatabaseKind.PostgreSQL&&_vm.Tab is {IsQueryTab:true}&&!_vm.IsClosed(p);
+        SchemaPicker.IsVisible=showSchema;
+        SchemaPicker.IsEnabled=showSchema&&!_vm.Busy;
         FileOpenConnection.IsEnabled=p is not null&&!_vm.IsOpen(p)&&!_vm.Busy;
         FileCloseConnection.IsEnabled=p is not null&&_vm.IsOpen(p);
-        ShowTablesButton.IsEnabled=p is not null&&p.Kind!=DatabaseKind.Redis&&!_vm.IsClosed(p)&&!_vm.Busy&&!string.IsNullOrWhiteSpace(_vm.CurrentProfile?.Database);
-        if(p is not null&&_vm.IsClosed(p)){_databaseRequest?.Cancel();CancelCompletion();}
+        ShowTablesButton.IsEnabled=p is not null&&!redis&&available&&!string.IsNullOrWhiteSpace(_vm.CurrentProfile?.Database);
+        if(p is not null&&_vm.IsClosed(p)){_databaseRequest?.Cancel();_schemaRequest?.Cancel();CancelCompletion();}
         if(Results is not null)UpdateEditControls();
+    }
+    private void ResetSchemaPicker()
+    {
+        if(SchemaPicker is null)return;
+        _loadingSchemas=true;
+        try{SchemaPicker.ItemsSource=Array.Empty<string>();SchemaPicker.SelectedItem=null;}finally{_loadingSchemas=false;}
+    }
+    private void ResetDatabasePickerSelection()
+    {
+        _loadingDatabases=true;
+        try
+        {
+            if(_vm.Connection?.Kind==DatabaseKind.Redis)DatabasePicker.SelectedItem=$"db{CurrentRedisDbIndex()}";
+            else DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;
+        }
+        finally{_loadingDatabases=false;}
     }
     private async Task RefreshDatabasePicker(bool reload=false)
     {
@@ -31,30 +59,156 @@ public sealed partial class MainWindow
         try{
             UpdateConnectionControls();
             _loadingDatabases=true;
-            var current=_vm.CurrentProfile?.Database??"";
-            DatabasePicker.ItemsSource=p is not null&&_databaseLists.TryGetValue(p.Id,out var existing)?existing:current.Length>0?new[]{current}:Array.Empty<string>();DatabasePicker.SelectedItem=current;_loadingDatabases=false;
-            if(p is null||_vm.IsClosed(p))return;
+            if(p is null){DatabasePicker.ItemsSource=Array.Empty<string>();DatabasePicker.SelectedItem=null;}
+            else if(p.Kind==DatabaseKind.Redis)
+            {
+                var current=CurrentRedisDbIndex();var currentLabel=$"db{current}";
+                var items=_redisDatabaseLists.TryGetValue(p.Id,out var cached)&&cached.Count>0?cached:new[]{currentLabel};
+                DatabasePicker.ItemsSource=items;DatabasePicker.SelectedItem=currentLabel;
+            }
+            else
+            {
+                var current=_vm.CurrentProfile?.Database??"";
+                var initial=_databaseLists.TryGetValue(p.Id,out var existing)?existing:current.Length>0?new[]{current}:Array.Empty<string>();
+                DatabasePicker.ItemsSource=initial;DatabasePicker.SelectedItem=current;
+            }
+            _loadingDatabases=false;
+            if(p is null||_vm.IsClosed(p)){ResetSchemaPicker();return;}
+            if(p.Kind==DatabaseKind.Redis)
+            {
+                if((reload||!_redisDatabaseLists.ContainsKey(p.Id))&&(_vm.IsOpen(p)||reload))
+                {
+                    var count=await _vm.ReadRedisDatabaseCountAsync(p,request.Token);request.Token.ThrowIfCancellationRequested();
+                    if(count<1)count=16;
+                    _redisDatabaseLists[p.Id]=Enumerable.Range(0,count).Select(i=>$"db{i}").ToArray();
+                }
+                if(_vm.Connection?.Id!=p.Id)return;
+                _loadingDatabases=true;
+                var current=CurrentRedisDbIndex();var currentLabel=$"db{current}";
+                var items=_redisDatabaseLists.TryGetValue(p.Id,out var cached)?cached:new[]{currentLabel};
+                if(!items.Contains(currentLabel))items=items.Append(currentLabel).ToArray();
+                DatabasePicker.ItemsSource=items;DatabasePicker.SelectedItem=currentLabel;
+                _loadingDatabases=false;
+                UpdateConnectionControls();
+                return;
+            }
             if(reload||!_databaseLists.ContainsKey(p.Id)){
-                var names=await _vm.ReadDatabasesAsync(p,request.Token);request.Token.ThrowIfCancellationRequested();_databaseLists[p.Id]=names;
+                var names=await _vm.ReadDatabasesAsync(p,request.Token);request.Token.ThrowIfCancellationRequested();
+                if(reload)foreach(var key in _schemaLists.Keys.Where(k=>k.ProfileId==p.Id).ToArray())_schemaLists.Remove(key);
+                _databaseLists[p.Id]=names;
             }
             if(_vm.Connection?.Id!=p.Id)return;
             _loadingDatabases=true;DatabasePicker.ItemsSource=_databaseLists[p.Id];DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;_loadingDatabases=false;UpdateConnectionControls();
+            if(p.Kind==DatabaseKind.PostgreSQL)await RefreshSchemaPickerAsync(p,reload,request.Token);
         }catch(OperationCanceledException){}catch(Exception ex){_vm.Log("数据库列表加载失败："+ex.Message,"Warn");}
         finally{_loadingDatabases=false;if(_databaseRequest==request)_databaseRequest=null;}
     }
+    private async Task RefreshSchemaPickerAsync(ConnectionProfile profile,bool reload,CancellationToken ct)
+    {
+        if(SchemaPicker is null)return;
+        if(profile.Kind!=DatabaseKind.PostgreSQL){ResetSchemaPicker();return;}
+        var database=_vm.CurrentProfile?.Database??"";
+        if(database.Length==0){ResetSchemaPicker();return;}
+        var key=(profile.Id,database);
+        IReadOnlyList<string>? names=_schemaLists.GetValueOrDefault(key);
+        if((reload||names is null)&&_vm.IsOpen(profile)&&!_vm.Busy)
+        {
+            _schemaRequest?.Cancel();
+            using var schemaRequest=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            schemaRequest.CancelAfter(TimeSpan.FromSeconds(6));
+            _schemaRequest=schemaRequest;
+            try
+            {
+                names=await _vm.ReadSchemasAsync(profile,database,schemaRequest.Token);
+                if(schemaRequest.IsCancellationRequested)return;
+                if(names.Count>0)_schemaLists[key]=names;
+            }
+            catch(OperationCanceledException)
+            {
+                if(schemaRequest.IsCancellationRequested||ct.IsCancellationRequested)return;
+            }
+            catch(Exception ex){_vm.Log("命名空间列表加载失败："+ex.Message,"Warn");}
+            finally{if(_schemaRequest==schemaRequest)_schemaRequest=null;}
+        }
+        if(_vm.Connection?.Id!=profile.Id)return;
+        var current=_vm.CurrentProfile;
+        if(current?.Id!=profile.Id||current.Database!=database)return;
+        names??=_schemaLists.GetValueOrDefault(key);
+        var tab=_vm.Tab;
+        if(tab is not {IsQueryTab:true}||tab.Connection?.Id!=profile.Id){ResetSchemaPicker();UpdateConnectionControls();return;}
+        string selected=tab.Schema;
+        if(names is {Count:>0})
+        {
+            if(string.IsNullOrWhiteSpace(selected)||!names.Any(n=>string.Equals(n,selected,StringComparison.Ordinal)))
+                selected=_vm.SelectedSchema(profile.Id,database);
+            if(string.IsNullOrWhiteSpace(selected)||!names.Any(n=>string.Equals(n,selected,StringComparison.Ordinal)))
+                selected=names[0];
+            if(!string.Equals(tab.Schema,selected,StringComparison.Ordinal)||!string.Equals(tab.Connection?.Schema,selected,StringComparison.Ordinal))
+            {
+                if(!_vm.Busy)_vm.SelectSchema(selected,log:false);
+                else selected=tab.Schema;
+            }
+        }
+        _loadingSchemas=true;
+        SchemaPicker.ItemsSource=names??(string.IsNullOrWhiteSpace(selected)?Array.Empty<string>():new[]{selected});
+        SchemaPicker.SelectedItem=selected;
+        _loadingSchemas=false;
+        UpdateConnectionControls();
+    }
     private async void ChangeDatabase(object? sender,SelectionChangedEventArgs e)
     {
-        if(_loadingDatabases||DatabasePicker.SelectedItem is not string database||database==_vm.CurrentProfile?.Database)return;
+        if(_loadingDatabases||DatabasePicker.SelectedItem is not string selected)return;
+        var p=_vm.Connection;
+        if(p is null)return;
+        if(p.Kind==DatabaseKind.Redis)
+        {
+            if(!int.TryParse(selected.StartsWith("db",StringComparison.OrdinalIgnoreCase)?selected[2..]:selected,out int db)||db<0)return;
+            await ChangeRedisDatabaseAsync(p,db);
+            return;
+        }
+        if(selected==_vm.CurrentProfile?.Database)return;
         bool catalog=_vm.Tab?.IsCatalogTab==true;
         bool tableTab=_vm.Tab?.IsTableTab==true;
         try{
             if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");
-            _vm.SelectDatabase(database);
+            _vm.SelectDatabase(selected);
             CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();
+            _schemaRequest?.Cancel();
+            UpdateConnectionControls();
             if(catalog)await ShowTableCatalogAsync(_vm.CurrentProfile,retargetCurrent:true,forceReload:true);
             else if(tableTab)await ShowTableCatalogAsync(_vm.CurrentProfile,forceReload:true);
+            else await RefreshSchemaPickerAsync(p,false,CancellationToken.None);
         }
-        catch(Exception ex){_vm.Log(ex.Message);_loadingDatabases=true;DatabasePicker.SelectedItem=_vm.CurrentProfile?.Database;_loadingDatabases=false;}
+        catch(Exception ex){_vm.Log(ex.Message);ResetDatabasePickerSelection();}
+    }
+    private async Task ChangeRedisDatabaseAsync(ConnectionProfile profile,int db)
+    {
+        if(_vm.Tab is {IsRedisBrowserTab:true} browser&&browser.Connection?.Id==profile.Id)
+        {
+            if(!await HandleRedisDraftBeforeLeaveAsync(browser,browser.Title)){ResetDatabasePickerSelection();return;}
+        }
+        try
+        {
+            if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");
+            if(!await _vm.SelectRedisDatabaseAsync(db)){ResetDatabasePickerSelection();return;}
+            if(_vm.Tab is {IsRedisBrowserTab:true} tab)ShowRedisBrowserTab(tab);
+            else if(_vm.Tab is {IsRedisConsoleTab:true} console)ShowRedisConsoleTab(console);
+            CancelCompletion();
+            UpdateConnectionControls();
+            _=RefreshDatabasePicker();
+        }
+        catch(Exception ex){_vm.Log(ex.Message);ResetDatabasePickerSelection();}
+    }
+    private void ChangeSchema(object? sender,SelectionChangedEventArgs e)
+    {
+        if(_loadingSchemas||SchemaPicker.SelectedItem is not string schema||schema==_vm.Tab?.Schema)return;
+        try{
+            if(!FlushGridEdits())throw new InvalidOperationException("请完成当前单元格输入。");
+            _vm.SelectSchema(schema);
+            CancelCompletion();_objectSuggestions.Clear();_columnSuggestions.Clear();
+            UpdateConnectionControls();
+        }
+        catch(Exception ex){_vm.Log(ex.Message);_loadingSchemas=true;try{SchemaPicker.SelectedItem=_vm.Tab?.Schema;}finally{_loadingSchemas=false;}}
     }
     private async void ReloadDatabases(object? sender,RoutedEventArgs e)=>await RefreshDatabasePicker(true);
     private ConnectionProfile RequireContext(bool database)
@@ -113,9 +267,12 @@ public sealed partial class MainWindow
     private async Task CreateTableAsync(ConnectionProfile profile)
     {
         await using var provider=DbProviderFactory.Create(profile);
+        var defaultSchema=profile.Kind==DatabaseKind.PostgreSQL
+            ?(string.IsNullOrWhiteSpace(profile.Schema)?_vm.SelectedSchema(profile.Id,profile.Database):profile.Schema)
+            :profile.Schema;
         await new ObjectDesignerWindow(provider,profile.Kind,profile.Database,null,async sql=>{
             if(!await _vm.ExecuteDdlAsync(profile,sql))return false;await RefreshObjects(profile,profile.Database);return true;
-        },true).ShowDialog<string?>(this);
+        },true,defaultSchema).ShowDialog<string?>(this);
     }
     private (ConnectionProfile Profile,DbObject Table) SelectedTable()
     {

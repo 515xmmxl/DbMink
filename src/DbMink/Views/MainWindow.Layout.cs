@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         bool structure=_vm.Tab?.IsStructureTab==true;
         bool redisBrowser=_vm.Tab?.IsRedisBrowserTab==true;
         bool redisConsole=_vm.Tab?.IsRedisConsoleTab==true;
-        ConnectionBar.IsVisible=hasTab&&!catalog&&!structure&&!redisBrowser&&!redisConsole;
+        ConnectionBar.IsVisible=hasTab&&!catalog&&!structure;
         QueryBar.IsVisible=hasTab;
         ResultsPane.IsVisible=hasTab&&!catalog&&!structure&&!redisBrowser&&!redisConsole;
         TableCatalogPanel.IsVisible=catalog;
@@ -57,6 +57,7 @@ public sealed partial class MainWindow
         if(redisConsole)ShowRedisConsoleTab(_vm.Tab!);
         UpdatePageActions();
         UpdateEditControls();
+        UpdateConnectionControls();
     }
     private void ClearFocusState()
     {

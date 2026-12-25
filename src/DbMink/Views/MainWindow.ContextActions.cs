@@ -243,7 +243,7 @@ public sealed partial class MainWindow
             }
         }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
         node.Loaded=false;node.IsOpen=false;node.IsExpanded=false;node.Children.Clear();
-        node.Children.Add(new ObjectNode{Label="展开或右键打开",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true});
+        node.Children.Add(DbMink.ViewModels.MainViewModel.CreateLoadPlaceholder(node.Profile));
         _vm.Log("已关闭数据库 "+database);
     }
     private async Task EditDatabaseAsync(ObjectNode node)

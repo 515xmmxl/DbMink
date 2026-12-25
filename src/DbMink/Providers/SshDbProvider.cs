@@ -5,7 +5,7 @@ using DbMink.ViewModels;
 using Renci.SshNet;
 
 namespace DbMink.Providers;
-public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObjectProvider
+public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObjectProvider,ISchemaProvider
 {
     private readonly ConnectionProfile _profile;
     private readonly IDbProvider _names;
@@ -28,6 +28,11 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
     private async ValueTask CleanupAsync(){var tunnel=_tunnel;_tunnel=null;if(tunnel is not null)await tunnel.DisposeAsync();}
     public async Task TestAsync(CancellationToken ct)=>await(await Open(ct)).TestAsync(ct);
     public async Task<IReadOnlyList<string>> DatabasesAsync(CancellationToken ct)=>await(await Open(ct)).DatabasesAsync(ct);
+    public async Task<IReadOnlyList<string>> SchemasAsync(string database,CancellationToken ct)
+    {
+        var inner=await Open(ct);
+        return inner is ISchemaProvider schemas?await schemas.SchemasAsync(database,ct):[];
+    }
     public async Task<IReadOnlyList<DbObject>> ObjectsAsync(string database,CancellationToken ct)=>await(await Open(ct)).ObjectsAsync(database,ct);
     public async Task<IReadOnlyList<string>> StablesAsync(string database,CancellationToken ct)
     {

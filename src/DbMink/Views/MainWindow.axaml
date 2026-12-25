@@ -11,6 +11,7 @@
   <StreamGeometry x:Key="IconObject">M6 3.5H14L19 8.5V20.5H6ZM14 3.5V8.5H19M9 12H16M9 16H14</StreamGeometry>
   <StreamGeometry x:Key="IconPlus">M12 5V19M5 12H19</StreamGeometry>
   <StreamGeometry x:Key="IconRefresh">M20 12A8 8 0 1 1 17.66 6.34M20 4V9H15</StreamGeometry>
+  <StreamGeometry x:Key="IconSort">M8 4V20M8 4L4.5 7.5M8 4L11.5 7.5M16 20V4M16 20L12.5 16.5M16 20L19.5 16.5</StreamGeometry>
   <StreamGeometry x:Key="IconSearch">M11 4A7 7 0 1 0 11 18A7 7 0 1 0 11 4M16.4 16.4L21 21</StreamGeometry>
   <StreamGeometry x:Key="IconClose">M6 6L18 18M18 6L6 18</StreamGeometry>
   <StreamGeometry x:Key="IconQuery">M5 3.5H19V20.5H5ZM8 8H16M8 12H16M8 16H13</StreamGeometry>
@@ -18,6 +19,12 @@
   <StreamGeometry x:Key="IconFilter">M4 5H20L14 12V19L10 17V12Z</StreamGeometry>
   <StreamGeometry x:Key="IconDownload">M12 3V15M8 11L12 15L16 11M5 19H19</StreamGeometry>
   <StreamGeometry x:Key="IconUpload">M12 15V3M8 7L12 3L16 7M5 19H19</StreamGeometry>
+  <DataTemplate x:Key="ResultColumnHeaderTemplate">
+   <StackPanel Spacing="0" VerticalAlignment="Center" ToolTip.Tip="{Binding ToolTipText}">
+    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Text="{Binding Type}" IsVisible="{Binding HasType}" FontSize="10" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis" Margin="0,-1,0,0"/>
+   </StackPanel>
+  </DataTemplate>
  </Window.Resources>
  <Window.Styles>
   <Style Selector="#Results TextBlock[Tag=changed]">
@@ -118,13 +125,28 @@
    <Setter Property="Margin" Value="5,0"/>
    <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
-  <Style Selector="#ConnectionBar ComboBox#ConnectionPicker"><Setter Property="Width" Value="132"/></Style>
+  <Style Selector="#ConnectionBar Button#ConnectionPicker">
+   <Setter Property="Width" Value="132"/>
+   <Setter Property="Padding" Value="6,3"/>
+   <Setter Property="MinHeight" Value="28"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Background" Value="{DynamicResource PanelBackground}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="#ConnectionBar Button#ConnectionPicker:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+   <Setter Property="Background" Value="{DynamicResource PanelBackground}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource MutedText}"/>
+  </Style>
   <Style Selector="#ConnectionBar ComboBox#DatabasePicker"><Setter Property="Width" Value="134"/></Style>
+  <Style Selector="#ConnectionBar ComboBox#SchemaPicker"><Setter Property="Width" Value="124"/></Style>
   <Style Selector="#ConnectionBar DockPanel#ResultSearchHost"><Setter Property="Width" Value="196"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact TextBlock.toolbarCollapsible"><Setter Property="IsVisible" Value="False"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact DockPanel#ResultSearchHost"><Setter Property="Width" Value="156"/></Style>
-  <Style Selector="#ConnectionBar.toolbarCompact ComboBox#ConnectionPicker"><Setter Property="MinWidth" Value="0"/><Setter Property="Width" Value="108"/></Style>
+  <Style Selector="#ConnectionBar.toolbarCompact Button#ConnectionPicker"><Setter Property="MinWidth" Value="0"/><Setter Property="Width" Value="108"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact ComboBox#DatabasePicker"><Setter Property="MinWidth" Value="0"/><Setter Property="Width" Value="108"/></Style>
+  <Style Selector="#ConnectionBar.toolbarCompact ComboBox#SchemaPicker"><Setter Property="MinWidth" Value="0"/><Setter Property="Width" Value="96"/></Style>
   <Style Selector="#ConnectionBar.toolbarNarrow DockPanel#ResultSearchHost"><Setter Property="Width" Value="148"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact Button.toolbar"><Setter Property="Padding" Value="4,2"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact Button#EditorFontButton"><Setter Property="IsVisible" Value="False"/></Style>
@@ -500,11 +522,25 @@
       <Grid x:Name="ConnectionBarGrid" ClipToBounds="True" ColumnDefinitions="Auto,Auto,Auto,*,Auto" RowDefinitions="Auto">
        <StackPanel x:Name="ContextPanel" Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <Ellipse x:Name="ConnectionDot" Width="8" Height="8" Margin="2,0,3,0" ToolTip.Tip="{Binding ConnectionStatus}" VerticalAlignment="Center" Fill="{DynamicResource IconMutedBrush}"/>
-        <ComboBox x:Name="ConnectionPicker" PlaceholderText="选择连接" VerticalAlignment="Center" ToolTip.Tip="{Binding Connection}" ItemsSource="{Binding Connections}" SelectedItem="{Binding Connection, Mode=TwoWay}" SelectionChanged="ChangeConnection">
-         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
-        </ComboBox>
+        <Button x:Name="ConnectionPicker" VerticalAlignment="Center" ToolTip.Tip="选择连接">
+         <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft" Opened="ConnectionPickerOpened">
+           <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="ConnectionPickerItems" MinWidth="252" Spacing="2"/>
+           </ScrollViewer>
+          </Flyout>
+         </Button.Flyout>
+         <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border x:Name="ConnectionPickerBadge" Grid.Column="0" Width="18" Height="18" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,5,0">
+           <TextBlock x:Name="ConnectionPickerBadgeText" Foreground="#FFFFFF" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock x:Name="ConnectionPickerLabel" Grid.Column="1" Text="选择连接" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Path Grid.Column="2" Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" Margin="4,0,0,0"/>
+         </Grid>
+        </Button>
         <Path x:Name="DatabasePickerIcon" Data="{StaticResource IconDatabase}" Margin="6,0,2,0" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" VerticalAlignment="Center"/>
         <ComboBox x:Name="DatabasePicker" PlaceholderText="选择数据库" VerticalAlignment="Center" SelectionChanged="ChangeDatabase"/>
+        <ComboBox x:Name="SchemaPicker" PlaceholderText="选择命名空间" VerticalAlignment="Center" SelectionChanged="ChangeSchema" IsVisible="False" ToolTip.Tip="命名空间（Schema）"/>
         <Border Classes="toolDivider" Margin="8,0,4,0"/>
        </StackPanel>
        <StackPanel x:Name="ResultToolsPanel" Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -519,6 +555,20 @@
           </TextBox.InnerLeftContent>
          </TextBox>
         </DockPanel>
+        <Button x:Name="SortMenuButton" Classes="toolbar" ToolTip.Tip="排序">
+         <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedRight">
+           <MenuItem x:Name="SortFlyoutAscMenu" Header="升序" Click="SortMenuAscending"/>
+           <MenuItem x:Name="SortFlyoutDescMenu" Header="降序" Click="SortMenuDescending"/>
+           <MenuItem x:Name="SortFlyoutResetMenu" Header="恢复默认排序（主键）" Click="SortMenuReset"/>
+          </MenuFlyout>
+         </Button.Flyout>
+         <StackPanel Orientation="Horizontal" Spacing="4">
+          <Path Data="{StaticResource IconSort}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+          <TextBlock x:Name="SortStateLabel" Text="排序" Classes="secondaryLabel toolbarCollapsible" VerticalAlignment="Center" MaxWidth="96" TextTrimming="CharacterEllipsis"/>
+          <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+         </StackPanel>
+        </Button>
         <Button Classes="icon toolIcon" x:Name="ColumnSizeButton" Click="SizeColumns" ToolTip.Tip="根据当前结果自动调整列宽">
          <Path Data="M2 3V21M22 3V21M5 12H19M9 8L5 12L9 16M15 8L19 12L15 16" Width="15" Height="14" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
         </Button>
@@ -636,10 +686,13 @@
     <Grid Grid.Row="0" x:Name="QueryBar" ColumnDefinitions="*,Auto" Background="{DynamicResource TabBarBackground}" Height="38">
      <ListBox Grid.Column="0" Margin="4,0,0,0" x:Name="QueryTabs" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab, Mode=TwoWay}" SelectionChanged="ChangeTab" Height="35" MinHeight="0" FontSize="12" DragDrop.AllowDrop="True" PointerPressed="TabsPointerPressed" PointerMoved="TabsPointerMoved" VerticalAlignment="Bottom">
       <ListBox.ContextMenu>
-       <ContextMenu>
-        <MenuItem Header="关闭" Click="CloseTab"/>
-        <MenuItem Header="关闭其它页" Click="CloseOtherTabs"/>
-        <MenuItem Header="全部关闭" Click="CloseAllTabs"/>
+       <ContextMenu Opening="QueryTabsMenuOpening">
+        <MenuItem x:Name="CloseTabMenu" Header="关闭" Click="CloseTab"/>
+        <MenuItem x:Name="CloseLeftTabsMenu" Header="关闭左侧标签" Click="CloseLeftTabs"/>
+        <MenuItem x:Name="CloseRightTabsMenu" Header="关闭右侧标签" Click="CloseRightTabs"/>
+        <Separator/>
+        <MenuItem x:Name="CloseOtherTabsMenu" Header="关闭其它标签" Click="CloseOtherTabs"/>
+        <MenuItem x:Name="CloseAllTabsMenu" Header="全部关闭" Click="CloseAllTabs"/>
        </ContextMenu>
       </ListBox.ContextMenu>
       <ListBox.Styles>
@@ -713,34 +766,43 @@
     <Grid Grid.Row="4" x:Name="ResultsPane" RowDefinitions="Auto,*,Auto">
      <Border Grid.Row="1" Classes="pane" BorderThickness="0" CornerRadius="0" ClipToBounds="True">
       <Grid>
-      <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="All" SelectionMode="Extended" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="30" RowHeight="27">
+      <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="All" SelectionMode="Extended" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="42" RowHeight="27">
        <DataGrid.ContextMenu>
         <ContextMenu>
+         <MenuItem x:Name="RefreshResultMenu" Header="刷新" Click="RefreshResultMenuClick"/>
+         <MenuItem x:Name="SortColumnMenu" Header="排序">
+          <MenuItem x:Name="SortColumnAscMenu" Header="升序" Click="SortColumnAscending"/>
+          <MenuItem x:Name="SortColumnDescMenu" Header="降序" Click="SortColumnDescending"/>
+          <MenuItem x:Name="SortColumnResetMenu" Header="恢复默认排序（主键）" Click="SortColumnReset"/>
+         </MenuItem>
+         <Separator/>
          <MenuItem x:Name="EditCellMenu" Header="编辑单元格" Click="EditCurrentCell"/>
          <MenuItem x:Name="SetCellValueMenu" Header="设置值为…" Click="SetCellValue"/>
          <MenuItem x:Name="NullCellMenu" Header="设为 NULL" Click="SetCellNull"/>
          <MenuItem x:Name="FillDownMenu" Header="向下填充" Click="FillDown"/>
          <MenuItem x:Name="SelectColumnMenu" Header="选择整列（当前页）" Click="SelectCurrentColumn"/>
          <Separator/>
-         <MenuItem x:Name="CopySelectionMenu" Header="复制选区" Click="CopySelection"/>
+         <MenuItem x:Name="CopyMenu" Header="复制">
+          <MenuItem x:Name="CopyCellMenu" Header="复制单元格" Click="CopyCell"/>
+          <MenuItem x:Name="CopySelectionMenu" Header="复制选区" Click="CopySelection"/>
+          <MenuItem x:Name="CopyRowMenu" Header="复制选中行" Click="CopyRow"/>
+          <MenuItem x:Name="CopyWithHeadersMenu" Header="复制选中行（含列名）" Click="CopyWithHeaders"/>
+          <Separator/>
+          <MenuItem x:Name="CopyInsertMenu" Header="复制为 INSERT" Click="CopyRowAsInsert"/>
+          <MenuItem x:Name="CopyUpdateMenu" Header="复制为 UPDATE" Click="CopyRowAsUpdate"/>
+         </MenuItem>
          <MenuItem x:Name="PasteSelectionMenu" Header="粘贴" Click="PasteSelection"/>
          <Separator/>
-         <MenuItem Header="复制单元格" Click="CopyCell"/>
-         <MenuItem Header="复制选中行" Click="CopyRow"/>
-         <MenuItem Header="复制选中行（含列名）" Click="CopyWithHeaders"/>
-         <Separator/>
-         <MenuItem Header="复制为 INSERT" Click="CopyRowAsInsert"/>
-         <MenuItem x:Name="CopyUpdateMenu" Header="复制为 UPDATE" Click="CopyRowAsUpdate"/>
-         <Separator/>
-         <MenuItem Header="字段详情" Click="ViewCell"/>
-         <MenuItem Header="自动调整列宽" Click="SizeColumns"/>
+         <MenuItem x:Name="ViewCellMenu" Header="字段详情" Click="ViewCell"/>
+         <MenuItem x:Name="SizeColumnsMenu" Header="自动调整列宽" Click="SizeColumns"/>
          <Separator/>
          <MenuItem x:Name="AddCellFilterMenu" Header="整表筛选：按此值添加条件" ToolTip.Tip="拼入 WHERE 条件并重新查询数据库" Click="AddCellCondition"/>
-         <MenuItem Header="结果内搜索：按此值筛选" ToolTip.Tip="只在当前已加载结果中过滤，不查询数据库" Click="FilterResultByCell"/>
-         <MenuItem Header="清除结果内搜索" Click="ClearResultSearch"/>
+         <MenuItem x:Name="FilterResultByCellMenu" Header="结果内搜索：按此值筛选" ToolTip.Tip="只在当前已加载结果中过滤，不查询数据库" Click="FilterResultByCell"/>
+         <MenuItem x:Name="ClearResultSearchMenu" Header="清除结果内搜索" Click="ClearResultSearch" IsVisible="False"/>
         </ContextMenu>
        </DataGrid.ContextMenu>
       </DataGrid>
+      <Border x:Name="ResultsFillerMask" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource PanelBackground}"/>
       <TextBlock x:Name="EmptyResults" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,30,8,0" Foreground="{DynamicResource MutedText}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"/>
       </Grid>
      </Border>
