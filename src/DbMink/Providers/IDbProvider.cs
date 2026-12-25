@@ -20,6 +20,7 @@ public interface IDbProvider : IAsyncDisposable
     Task<IReadOnlyList<QueryResult>> ExplainAsync(string sql,CancellationToken ct)=>QueryMultipleAsync("EXPLAIN "+sql,500,ct);
     IAsyncEnumerable<QueryResult> StreamAsync(string sql,int batchSize,CancellationToken ct)=>throw new NotSupportedException("该 Provider 不支持任意 SQL 流式读取，请使用整表分页导出。");
     Task<string> DefinitionAsync(DbObject obj,CancellationToken ct)=>throw new NotSupportedException("该对象定义暂不可读取。");
+    Task<TableInfo> TableInfoAsync(DbObject table,CancellationToken ct)=>throw new NotSupportedException("当前数据库类型暂不支持表详情。");
     Task<IReadOnlyList<ForeignKeyInfo>> ForeignKeysAsync(string database,CancellationToken ct)=>Task.FromResult<IReadOnlyList<ForeignKeyInfo>>([]);
     Task<long> InsertRowsAsync(DbObject table,IReadOnlyList<string> columns,IAsyncEnumerable<object?[]> rows,IProgress<TransferProgress>? progress,CancellationToken ct)=>throw new NotSupportedException("该 Provider 不支持批量写入。");
 }

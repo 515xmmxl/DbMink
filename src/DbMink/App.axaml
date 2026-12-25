@@ -73,7 +73,10 @@
         <!-- 通用数据库工具浅色布局 -->
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="ActionGreen">#13845D</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionGreenSoftBackground">#E6F4EE</SolidColorBrush>
           <SolidColorBrush x:Key="ActionAmber">#BB7415</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionPurple">#7C5CD6</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionPurpleSoftBackground">#F1EDFF</SolidColorBrush>
           <SolidColorBrush x:Key="FolderFill">#FFF1CE</SolidColorBrush>
           <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="StatusText">#5B6576</SolidColorBrush>
@@ -139,7 +142,10 @@
         <!-- 通用数据库工具深色布局 -->
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="ActionGreen">#53D2A1</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionGreenSoftBackground">#213B31</SolidColorBrush>
           <SolidColorBrush x:Key="ActionAmber">#F5B857</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionPurple">#B8A1FF</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionPurpleSoftBackground">#322B4A</SolidColorBrush>
           <SolidColorBrush x:Key="FolderFill">#503D27</SolidColorBrush>
           <SolidColorBrush x:Key="AccentText">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="StatusText">#AEB7C4</SolidColorBrush>

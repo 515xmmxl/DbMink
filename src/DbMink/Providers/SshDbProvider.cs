@@ -74,6 +74,7 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
     public async Task<IReadOnlyList<QueryResult>> ExplainAsync(string sql,CancellationToken ct)=>await(await Open(ct)).ExplainAsync(sql,ct);
     public async IAsyncEnumerable<QueryResult> StreamAsync(string sql,int batchSize,[EnumeratorCancellation]CancellationToken ct){var provider=await Open(ct);await foreach(var batch in provider.StreamAsync(sql,batchSize,ct))yield return batch;}
     public async Task<string> DefinitionAsync(DbObject obj,CancellationToken ct)=>await(await Open(ct)).DefinitionAsync(obj,ct);
+    public async Task<TableInfo> TableInfoAsync(DbObject table,CancellationToken ct)=>await(await Open(ct)).TableInfoAsync(table,ct);
     public async Task<IReadOnlyList<ForeignKeyInfo>> ForeignKeysAsync(string database,CancellationToken ct)=>await(await Open(ct)).ForeignKeysAsync(database,ct);
     public async Task<long> InsertRowsAsync(DbObject table,IReadOnlyList<string> columns,IAsyncEnumerable<object?[]> rows,IProgress<TransferProgress>? progress,CancellationToken ct)=>await(await Open(ct)).InsertRowsAsync(table,columns,rows,progress,ct);
     public async Task<int> ApplyChangesAsync(DbObject table,IReadOnlyList<RowChange> changes,CancellationToken ct){var inner=await Open(ct);if(inner is not IEditableDbProvider editable)throw new NotSupportedException("当前连接不支持事务编辑。");return await editable.ApplyChangesAsync(table,changes,ct);}

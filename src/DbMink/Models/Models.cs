@@ -54,6 +54,8 @@ public sealed record ColumnInfo(string Name, string Type, bool Nullable, bool Pr
     public string Extra { get; init; }="";
 }
 public sealed record IndexInfo(string Name, string Columns, string Kind);
+public sealed record TableInfoEntry(string Label, string Value);
+public sealed record TableInfo(IReadOnlyList<TableInfoEntry> Entries, string Comment = "");
 public sealed record QueryResult(IReadOnlyList<string> Columns, IReadOnlyList<object?[]> Rows, long Affected, bool Truncated, IReadOnlyList<Type>? Types = null, IReadOnlyList<int>? PreviewColumns = null, IReadOnlyList<string>? ColumnTypes = null);
 public sealed record QueryHistoryEntry(DateTimeOffset ExecutedAt,Guid ConnectionId,string ConnectionName,string Sql,long Elapsed,int Rows,string Database="")
 {
@@ -73,7 +75,8 @@ public sealed class QueryTab : Observable
     public string DisplayTitle=>Title+(IsDirty || IsAuxDirty || Edits?.PendingCount>0 || Edits?.CommitUncertain==true?" •":"");
     public string Sql { get => _sql; set {if(Set(ref _sql,value)){Changed(nameof(IsDirty));Changed(nameof(DisplayTitle));}} }
     public string? FilePath { get; set; }
-    public Guid? SavedQueryId { get; set; }
+    private Guid? _savedQueryId;
+    public Guid? SavedQueryId { get => _savedQueryId; set { if (Set(ref _savedQueryId, value)) { Changed(nameof(IsSavedQueryTab)); Changed(nameof(TypeLabel)); } } }
     public bool? EditorVisible { get; set; }
     private ConnectionProfile? _connection;
     public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value))Changed(nameof(ContextLabel));} }
@@ -81,7 +84,7 @@ public sealed class QueryTab : Observable
     public string Schema { get=>_schema; set{if(Set(ref _schema,value))Changed(nameof(ContextLabel));} }
     public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}"+(string.IsNullOrWhiteSpace(Schema)?"":" / "+Schema);
     private DbObject? _table;
-    public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));}} }
+    public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));Changed(nameof(IsSavedQueryTab));Changed(nameof(TypeLabel));}} }
     public bool IsCatalogTab { get; init; }
     public DbObject? StructureObject { get; init; }
     public bool IsStructureTab => StructureObject is not null;
@@ -93,6 +96,9 @@ public sealed class QueryTab : Observable
     public bool IsAuxDirty { get => _isAuxDirty; set { if (Set(ref _isAuxDirty, value)) Changed(nameof(DisplayTitle)); } }
     public bool IsTableTab => Table is not null && !IsCatalogTab && !IsStructureTab && !IsRedisBrowserTab && !IsRedisConsoleTab;
     public bool IsQueryTab => Table is null && !IsCatalogTab && !IsStructureTab && !IsRedisBrowserTab && !IsRedisConsoleTab;
+    public bool IsRedisTab => IsRedisBrowserTab || IsRedisConsoleTab;
+    public bool IsSavedQueryTab => IsQueryTab && SavedQueryId is not null;
+    public string TypeLabel => IsCatalogTab ? "表列表" : IsStructureTab ? "表结构" : IsRedisBrowserTab ? "Key 浏览" : IsRedisConsoleTab ? "命令行" : IsTableTab ? "表数据" : IsQueryTab ? (IsSavedQueryTab ? "已保存查询" : "查询") : "标签";
     public IReadOnlyList<ColumnInfo>? TableColumns { get; set; }
     public IReadOnlyList<int>? PreviewColumns { get; set; }
     public int Page { get; set; }
@@ -203,4 +209,7 @@ public sealed class AppSettings
     public bool PersistLogs { get; set; } = true;
     public bool ContinueOnScriptError { get; set; }
     public double EditorRatio { get; set; } = 2.0/3;
+    public bool TableDrawerOpen { get; set; }
+    public double TableDrawerWidth { get; set; } = 440;
+    public int TableDrawerTab { get; set; }
 }

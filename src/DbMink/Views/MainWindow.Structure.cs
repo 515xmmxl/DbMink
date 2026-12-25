@@ -197,6 +197,7 @@ public sealed partial class MainWindow
         foreach (var tab in _vm.Tabs.Where(t => t.IsStructureTab && t.Connection?.Id == profile.Id && t.StructureObject is { } so
                      && so.Database == table.Database && so.Schema == table.Schema && so.Name == table.Name).ToArray())
             await LoadStructureAsync(tab, forceReload: true);
+        await RefreshTableDrawerForTableAsync(profile, table);
     }
 
     private void ReleaseStructureTab(QueryTab tab)

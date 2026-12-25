@@ -61,7 +61,7 @@ public sealed partial class MainViewModel
         if(clear)CancelObjectPaging(profile.Id);
         foreach(var node in Nodes.Where(n=>n.Profile.Id==profile.Id)){
             node.Label=ConnectionNodeLabel(profile);node.IconColor=ConnectionIconColor(profile);node.IsOpen=_connected.Contains(profile.Id);
-            if(clear){node.Loaded=false;node.Children.Clear();node.Children.Add(CreateLoadPlaceholder(profile));}
+            if(clear){node.Loaded=false;node.IsExpanded=false;node.Children.Clear();node.Children.Add(CreateLoadPlaceholder(profile));}
         }
     }
     public async Task<IReadOnlyList<string>> ReadDatabasesAsync(ConnectionProfile profile,CancellationToken ct)

@@ -30,7 +30,8 @@ public sealed partial class MainViewModel : Observable
     public string ConnectionStatus=>Connection is null?"未选择连接":_disconnected.Contains(Connection.Id)?"已断开":_connected.Contains(Connection.Id)?"已连接（定时检测）":"尚未连接";
     private void Connected(ConnectionProfile profile,bool reopen=false){if(_disconnected.Contains(profile.Id)&&!reopen)return;_connected.Add(profile.Id);_disconnected.Remove(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile);}
     private void EnsureConnected(ConnectionProfile profile){if(_disconnected.Contains(profile.Id))throw new InvalidOperationException("该连接已断开，请先点击连接。");_usedProfiles[(profile.Id,profile.Database)]=CloneForDatabase(profile,null);}
-    public async Task DisconnectAsync(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){await DisconnectRedisAsync(profile);return;}DisconnectRelational(profile);}
+    public async Task DisconnectAsync(){if(Connection is not {} profile)return;await DisconnectProfileAsync(profile);}
+    public async Task DisconnectProfileAsync(ConnectionProfile profile){if(profile.Kind==DatabaseKind.Redis){await DisconnectRedisAsync(profile);return;}DisconnectRelational(profile);}
     public void Disconnect(){if(Connection is not {} profile)return;if(profile.Kind==DatabaseKind.Redis){_=DisconnectRedisAsync(profile);return;}DisconnectRelational(profile);}
     private void DisconnectRelational(ConnectionProfile profile){Cancel();CancelObjectPaging(profile.Id);_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);foreach(var p in _usedProfiles.Where(p=>p.Key.Item1==profile.Id).Select(p=>p.Value).Concat(Tabs.Where(t=>t.Connection?.Id==profile.Id).Select(t=>t.Connection!)).Append(profile).DistinctBy(p=>p.Database)){if(p.Kind!=DatabaseKind.TDengine)try{RelationalProvider.ClearPool(p);}catch(Exception ex){Log("连接池释放失败："+ex.Message,"Warn");}}Log("已断开 · 已关闭连接 "+profile.Name);}
     public async Task ConnectAsync()
@@ -278,8 +279,9 @@ public sealed partial class MainViewModel : Observable
         catch(OperationCanceledException){throw;}
         catch(Exception ex){Log("结果保持只读："+ex.Message);}
     }
-    public async Task CommitEditsAsync() => await Guard(async ct=>{
-        var tab=Tab??throw new InvalidOperationException("请选择表浏览页。");
+    public async Task CommitEditsAsync() => await CommitEditsAsync(Tab??throw new InvalidOperationException("请选择表浏览页。"));
+    public async Task CommitEditsAsync(QueryTab? targetTab) => await Guard(async ct=>{
+        var tab=targetTab??throw new InvalidOperationException("请选择表浏览页。");
         EnsureConnected(tab.Connection??throw new InvalidOperationException("请选择连接。"));
         var edits=tab.Edits??throw new InvalidOperationException("当前结果不可编辑。");
         var changes=edits.GetChanges();if(changes.Count==0){Log("没有需要提交的数据改动。");return;}
@@ -324,6 +326,12 @@ public sealed partial class MainViewModel : Observable
         var queries=SavedQueries.Where(q=>q.ConnectionId==profile.Id).ToArray();
         foreach(var query in queries)SavedQueries.Remove(query);
         if(queries.Length>0)try{await Store.SaveSavedQueriesAsync(SavedQueries);}catch(Exception ex){Log("保存查询清理失败："+ex.Message,"Warn");}
+        foreach(var tab in Tabs.Where(t=>t.Connection?.Id==profile.Id).ToArray()){
+            int index=Tabs.IndexOf(tab);
+            ReleaseRedisBrowser(tab);
+            Tabs.Remove(tab);
+            if(ReferenceEquals(Tab,tab))Tab=Tabs.Count==0?null:Tabs[Math.Min(Math.Max(0,index),Tabs.Count-1)];
+        }
         Connections.Remove(profile); Connection=null; RebuildTree(); Log("连接已删除。");
     });
 }

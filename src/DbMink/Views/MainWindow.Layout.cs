@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         StartPanel.IsVisible=!hasTab;
         TaskLogPanel.IsVisible=_focusLayout is null && (hasTab||TaskLogPanel.IsExpanded);
         SetEditorVisible(ShouldShowEditor,remember:false);
+        UpdateTableDrawerVisibility();
         if(catalog)ApplyCatalogTabToPanel(_vm.Tab!);
         if(structure)ApplyStructureTabToPanel(_vm.Tab!);
         if(redisBrowser)ShowRedisBrowserTab(_vm.Tab!);
@@ -101,5 +102,6 @@ public sealed partial class MainWindow
     {
         _vm.Settings.SidebarWidth=SidebarPanel.IsVisible?WorkspaceGrid.ColumnDefinitions[0].ActualWidth:_sidebarWidthBeforeCollapse;
         _vm.Settings.EditorRatio=EditorPane.IsVisible?EditorWorkspaceGrid.RowDefinitions[2].ActualHeight/Math.Max(1,EditorWorkspaceGrid.RowDefinitions[4].ActualHeight):_editorRatioBeforeCollapse;
+        CaptureTableDrawerWidth();
     }
 }

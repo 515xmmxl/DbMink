@@ -213,6 +213,7 @@ await BrowseChecks.Run(Check);
 await AdvancedChecks.Run(Check,folder);
 await DatabaseFeatureChecks.Run(Check);
 await LargeFieldChecks.Run(Check);
+await WorkbenchEnhancementChecks.RunPureAsync(Check);
 AppBuilder.Configure<DbMink.App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions{UseHeadlessDrawing=false}).SetupWithoutStarting();
 var window=new MainWindow();
 window.Show();
@@ -469,6 +470,7 @@ Check(settingsSaved&&settingsWindow.Saved&&!settingsWindow.IsVisible,"settings w
 Check(!settingsToSave.AutoCompletion && settingsToSave.FontSize==18,"editor preferences are saved together");
 Check(settingsToSave.Shortcuts.Count==1&&settingsToSave.Shortcuts.GetValueOrDefault("view.sidebar")=="F12","settings persist only non-default shortcut overrides");
 ShortcutChecks.Run(window,mainVm,Check);
+await WorkbenchEnhancementChecks.RunUiAsync(window,mainVm,Check);
 retainedTab.Edits.Revert();foreach(var tab in mainVm.Tabs)tab.SavedSql=tab.Sql;window.Close();Dispatcher.UIThread.RunJobs();
 Console.WriteLine($"All {count} checks passed. Temporary test data: {folder}");
 

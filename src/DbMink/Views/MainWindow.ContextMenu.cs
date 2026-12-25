@@ -65,10 +65,11 @@ public sealed partial class MainWindow
         bool databaseReady=!string.IsNullOrWhiteSpace(node.Database??node.Profile.Database);
         bool dumpable=idle&&open&&databaseReady&&node.Profile.Kind!=DatabaseKind.TDengine;
         if(node.IsConnection){
-            Add(open?"关闭连接":"打开连接",open?DisconnectDatabase:ConnectDatabase,idle,true);
+            if(open)AddTask("关闭连接",()=>CloseConnectionAsync(node.Profile),idle);
+            else Add("打开连接",ConnectDatabase,idle,true);
             Add("编辑连接",EditConnection,idle,true);
             Add("新建连接",NewConnection,idle);
-            Add("删除连接",DeleteConnection,idle,true);
+            AddTask("删除连接",async()=>{_vm.Connection=node.Profile;DeleteConnection(this,new RoutedEventArgs());await Task.CompletedTask;},idle);
             Add("复制连接",CopyConnection,idle,true);
             Separator();
             Add("新建数据库",CreateDatabase,idle&&open,true);

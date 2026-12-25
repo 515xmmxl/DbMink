@@ -153,6 +153,33 @@ public sealed class TDengineProvider : IDbProvider,IPagedObjectProvider
         if(result.Rows.Count==0||result.Rows[0].Length<2)throw new InvalidOperationException("服务器未返回对象定义。");
         return result.Rows[0][1]?.ToString()??"";
     }
+    public async Task<TableInfo> TableInfoAsync(DbObject table,CancellationToken ct)
+    {
+        var entries=new List<TableInfoEntry>();
+        if(!string.IsNullOrWhiteSpace(table.Kind))entries.Add(new("对象类型",table.Kind));
+        if(!string.IsNullOrWhiteSpace(table.Parent))entries.Add(new("所属超级表",table.Parent));
+        try
+        {
+            var columns=await ColumnsAsync(table,ct);
+            int tags=columns.Count(c=>c.IsTag);
+            entries.Add(new("列数",(columns.Count-tags).ToString(CultureInfo.InvariantCulture)));
+            if(tags>0)entries.Add(new("标签数",tags.ToString(CultureInfo.InvariantCulture)));
+        }
+        catch(OperationCanceledException){throw;}
+        catch{}
+        try
+        {
+            string sql=table.Kind=="超级表"
+                ?$"SELECT create_time FROM information_schema.ins_stables WHERE db_name = {Services.DataValues.String(table.Database,DatabaseKind.TDengine)} AND stable_name = {Services.DataValues.String(table.Name,DatabaseKind.TDengine)}"
+                :$"SELECT create_time FROM information_schema.ins_tables WHERE db_name = {Services.DataValues.String(table.Database,DatabaseKind.TDengine)} AND table_name = {Services.DataValues.String(table.Name,DatabaseKind.TDengine)}";
+            var result=await QueryAsync(sql,1,ct);
+            if(result.Rows.Count>0&&result.Rows[0].Length>0&&result.Rows[0][0] is not null and not DBNull)
+                entries.Add(new("创建时间",Services.TableInfoFormat.Time(result.Rows[0][0])));
+        }
+        catch(OperationCanceledException){throw;}
+        catch{}
+        return new TableInfo(entries);
+    }
     public async Task<long> InsertRowsAsync(DbObject table,IReadOnlyList<string> columns,IAsyncEnumerable<object?[]> rows,IProgress<TransferProgress>? progress,CancellationToken ct)
     {
         if(table.Kind is not ("普通表" or "子表"))throw new InvalidOperationException("TDengine 导入需选择普通表或子表，不能直接写入超级表。");

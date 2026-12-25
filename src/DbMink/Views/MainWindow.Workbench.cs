@@ -80,13 +80,14 @@ public sealed partial class MainWindow
         QueryActions.IsVisible=!aux && !table;
         TableActions.IsVisible=table;
         ResultToolsPanel.IsVisible=!redisSpecial;
-        StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;
+        StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;TableInfoButton.IsEnabled=RefreshPageButton.IsEnabled;TableInfoButton.IsVisible=table;
         ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
         ChartButton.IsEnabled=ExportResultButton.IsEnabled=!aux && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
         ColumnSizeButton.IsEnabled=!_vm.Busy && Results.Columns.Count>0;
         UpdatePosition();
         UpdateMenuState();
+        RefreshTableDrawerActionState();
     }
 
     private void UpdatePosition()
@@ -140,7 +141,8 @@ public sealed partial class MainWindow
     {
         var filter=TabSearch.Text?.Trim()??"";
         var matches=_vm.Tabs.Where(t=>t.Title.Contains(filter,StringComparison.OrdinalIgnoreCase)
-            || t.ContextLabel.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToArray();
+            || t.ContextLabel.Contains(filter,StringComparison.OrdinalIgnoreCase)
+            || t.TypeLabel.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToArray();
         OpenTabsList.ItemsSource=matches;
         OpenTabsList.SelectedItem=matches.FirstOrDefault(t=>t==_vm.Tab)??matches.FirstOrDefault();
         NoTabMatches.IsVisible=matches.Length==0;

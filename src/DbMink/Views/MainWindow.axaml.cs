@@ -54,7 +54,7 @@ public sealed partial class MainWindow : Window
         SqlEditor.TextChanged+=(_,_)=>{if(!_loading && _displayedTab is not null)_displayedTab.Sql=SqlEditor.Text;};
         _vm.ResultChanged+=ShowResult;
         _vm.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainViewModel.Busy))UpdateEditControls();if(e.PropertyName is nameof(MainViewModel.Busy) or nameof(MainViewModel.ConnectionStatus) or nameof(MainViewModel.Connection))UpdateConnectionControls();if(e.PropertyName==nameof(MainViewModel.HasTab))UpdateWorkspaceState();};
-        Closed+=(_,_)=>{_databaseRequest?.Cancel();_schemaRequest?.Cancel();foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);_vm.ReleaseRedisBrowser(tab);}_vm.CancelObjectPaging();_ = _vm.ReleaseAllRedisSessionsAsync();};
+        Closed+=(_,_)=>{_databaseRequest?.Cancel();_schemaRequest?.Cancel();foreach(var tab in _vm.Tabs){ReleaseCatalogTab(tab);ReleaseTableDrawerTab(tab);_vm.ReleaseRedisBrowser(tab);}_vm.CancelObjectPaging();_ = _vm.ReleaseAllRedisSessionsAsync();};
         Results.RowEditEnded+=(_,_)=>UpdateEditControls();
         Results.LoadingRow+=(_,e)=>e.Row.Header=(_gridOwner is {IsTableTab:true} tab?(long)tab.Page*tab.PageSize:0)+e.Row.Index+1;
         Results.SelectionChanged+=(_,_)=>ResultSelectionChanged();
@@ -111,11 +111,10 @@ public sealed partial class MainWindow : Window
         _closingCheck=true;
         try
         {
-            bool valid=FlushGridEdits();
+            if(!FlushGridEdits())return false;
             // Prompt above the active dialog; a modal child would otherwise block or hide the confirmation.
             var owner=OwnedWindows.LastOrDefault(w=>w.IsVisible)??(Window)this;
-            if((!valid || _vm.Tabs.Any(t=>t.IsDirty || t.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain))) && !await DialogUi.ConfirmAsync(owner,"有尚未保存的 SQL 或未提交的数据改动。确定关闭并放弃本地改动？结果未知的事务仍需核对数据库。","放弃本地改动"))return false;
-            if(!await HandleDirtyRedisTabsAsync(_vm.Tabs))return false;
+            if(!await ResolveUnsavedTabsAsync(_vm.Tabs.ToArray(),"退出应用",owner:owner))return false;
             try{
                 _vm.Settings.WindowMaximized=WindowState==WindowState.Maximized;
                 if(!_vm.Settings.WindowMaximized){_vm.Settings.Width=Width;_vm.Settings.Height=Height;}
@@ -142,6 +141,7 @@ public sealed partial class MainWindow : Window
         SqlHighlighting.Apply(SqlEditor,_vm.CurrentProfile?.Kind??DatabaseKind.MySQL,_vm.Settings.Dark,_vm.Settings.HighlightCurrentLine);
         if(StructureDdlEditor is not null&&_vm.Tab?.Connection is {} structureProfile)
             SqlHighlighting.Apply(StructureDdlEditor,structureProfile.Kind,_vm.Settings.Dark,false);
+        ApplyTableDrawerSettings();
     }
     private void ApplyWindowGeometry()
     {
@@ -178,7 +178,11 @@ public sealed partial class MainWindow : Window
         if(_vm.Connection is not {} p)return;
         int queries=_vm.SavedQueries.Count(q=>q.ConnectionId==p.Id);
         var note=queries>0?$"\n该连接下的 {queries} 条已保存查询也会一并移除。":"";
-        if(await Confirm($"删除连接“{p.Name}”？数据库中的数据不会被删除。{note}"))await _vm.DeleteProfileAsync(p);
+        if(!await Confirm($"删除连接“{p.Name}”？数据库中的数据不会被删除。{note}"))return;
+        if(!await CloseConnectionAsync(p,deletingConnection:true))return;
+        await _vm.DeleteProfileAsync(p);
+        UpdateConnectionControls();
+        UpdateWorkspaceState();
     }
     private void NewQuery(object? sender,RoutedEventArgs e)
     {
@@ -206,16 +210,9 @@ public sealed partial class MainWindow : Window
     {
         if(_vm.Busy){_vm.Log("请先终止当前查询。");return;}
         bool active=ReferenceEquals(tab,_vm.Tab);
-        if(tab.IsRedisBrowserTab && !await HandleRedisDraftBeforeLeaveAsync(tab, tab.Title))return;
-        bool valid=!active || FlushGridEdits();
-        if((!valid || HasLocalChanges(tab)) && !await Confirm($"“{tab.Title}”有未保存脚本或未提交数据。确定放弃本地改动？","放弃本地改动"))return;
-        int index=_vm.Tabs.IndexOf(tab);
-        if(index<0)return;
-        if(!valid)Results.CancelEdit();
-        _vm.Tabs.RemoveAt(index);
-        if(active)_vm.Tab=_vm.Tabs.Count==0?null:_vm.Tabs[Math.Min(index,_vm.Tabs.Count-1)];
-        ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);
-        UpdateWorkspaceState();
+        if(active&&!FlushGridEdits())return;
+        if(!await ResolveUnsavedTabsAsync([tab],"关闭标签页"))return;
+        RemoveTabs([tab]);
     }
     private void QueryTabsMenuOpening(object? sender,System.ComponentModel.CancelEventArgs e)
     {
@@ -260,16 +257,9 @@ public sealed partial class MainWindow : Window
         var targets=closing.Where(t=>_vm.Tabs.Contains(t)).Distinct().ToArray();
         if(targets.Length==0)return;
         if(!FlushGridEdits())return;
-        if(targets.Any(HasLocalChanges)&&!await Confirm($"{scope}存在未保存脚本或未提交数据。确定关闭并放弃这些改动？",confirmTitle))return;
-        if(!await HandleDirtyRedisTabsAsync(targets))return;
-        var active=_vm.Tab;
-        int activeIndex=active is null?0:Math.Max(0,_vm.Tabs.IndexOf(active));
-        bool activeClosing=active is not null&&targets.Contains(active);
-        foreach(var tab in targets){_vm.Tabs.Remove(tab);ReleaseCatalogTab(tab);ReleaseStructureTab(tab);_vm.ReleaseRedisBrowser(tab);}
-        if(activeClosing)_vm.Tab=_vm.Tabs.Count==0?null:_vm.Tabs[Math.Min(activeIndex,_vm.Tabs.Count-1)];
-        UpdateWorkspaceState();
+        if(!await ResolveUnsavedTabsAsync(targets,confirmTitle))return;
+        RemoveTabs(targets);
     }
-    private static bool HasLocalChanges(QueryTab tab)=>tab.IsDirty||tab.Edits is {} edits&&(edits.PendingCount>0||edits.CommitUncertain);
     private bool _revertingRedisTab;
     private async void ChangeTab(object? sender,SelectionChangedEventArgs e)
     {
@@ -330,7 +320,7 @@ public sealed partial class MainWindow : Window
         if(!string.IsNullOrWhiteSpace(sql)&&FlushGridEdits())await _vm.ExplainAsync(sql);
     }
     private async void ConnectDatabase(object? sender,RoutedEventArgs e){await _vm.ConnectAsync();await RefreshDatabasePicker(true);}
-    private async void DisconnectDatabase(object? sender,RoutedEventArgs e){_databaseRequest?.Cancel();CancelCompletion();await _vm.DisconnectAsync();UpdateConnectionControls();}
+    private async void DisconnectDatabase(object? sender,RoutedEventArgs e){if(_vm.Connection is not {} profile)return;await CloseConnectionAsync(profile);}
     private async void OpenChart(object? sender,RoutedEventArgs e)
     {
         if(_vm.Tab?.Result is not {Columns.Count:>0} result){_vm.Log("请先执行查询。");return;}

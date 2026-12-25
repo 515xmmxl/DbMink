@@ -137,6 +137,19 @@ internal static class DialogUi
         return await dialog.ShowDialog<UnsavedDraftChoice>(owner);
     }
 
+    public static async Task<UnsavedDraftChoice> ConfirmUnsavedAsync(Window owner,string message,bool canSave=true)
+    {
+        var dialog=Dialog("未保存的修改",520);
+        dialog.SizeToContent=SizeToContent.Height;
+        dialog.CanResize=false;
+        var body=new Border{Padding=new Thickness(24,20,24,12),Child=new ScrollViewer{MaxHeight=320,Content=new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=20}}};
+        var cancel=Secondary("取消",()=>dialog.Close(UnsavedDraftChoice.Cancel),88);
+        var discard=Danger("不保存",()=>dialog.Close(UnsavedDraftChoice.Discard));discard.MinWidth=96;
+        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);save.IsEnabled=canSave;
+        dialog.Content=Shell("未保存的修改","选择“保存”会写入脚本或提交表数据改动；关闭前请选择处理方式",body,Footer(null,cancel,discard,save));
+        return await dialog.ShowDialog<UnsavedDraftChoice>(owner);
+    }
+
     public static async Task<bool> ConfirmAsync(Window owner,string message,string confirmText="确认",string title="确认操作")
     {
         var dialog=Dialog(title,480);

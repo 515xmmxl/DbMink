@@ -8,6 +8,8 @@
   <StreamGeometry x:Key="IconTable">M4 5H20V19H4ZM4 9.6H20M4 14.2H20M9.5 5V19M14.5 5V19</StreamGeometry>
   <StreamGeometry x:Key="IconView">M2.5 12C5.2 7.8 8.6 6 12 6S18.8 7.8 21.5 12C18.8 16.2 15.4 18 12 18S5.2 16.2 2.5 12ZM12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9Z</StreamGeometry>
   <StreamGeometry x:Key="IconColumn">M5 5H19V19H5ZM9 5V19</StreamGeometry>
+  <StreamGeometry x:Key="IconFields">M4 5H9V19H4ZM12 6H20M12 12H20M12 18H20</StreamGeometry>
+  <StreamGeometry x:Key="IconInfo">M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3M12 10V17M12 6.9V7.4</StreamGeometry>
   <StreamGeometry x:Key="IconObject">M6 3.5H14L19 8.5V20.5H6ZM14 3.5V8.5H19M9 12H16M9 16H14</StreamGeometry>
   <StreamGeometry x:Key="IconPlus">M12 5V19M5 12H19</StreamGeometry>
   <StreamGeometry x:Key="IconRefresh">M20 12A8 8 0 1 1 17.66 6.34M20 4V9H15</StreamGeometry>
@@ -24,6 +26,25 @@
     <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
     <TextBlock Text="{Binding Type}" IsVisible="{Binding HasType}" FontSize="10" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis" Margin="0,-1,0,0"/>
    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="TabTypeBadgeTemplate">
+   <Grid Width="16" Height="16" VerticalAlignment="Center">
+    <Border x:Name="TabBadgeQuery" IsVisible="{Binding IsQueryTab}" Background="{DynamicResource AccentSoftBackground}" CornerRadius="3">
+     <Path Data="{StaticResource IconQuery}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeJoin="Round"/>
+    </Border>
+    <Border x:Name="TabBadgeTable" IsVisible="{Binding IsTableTab}" Background="{DynamicResource FolderFill}" CornerRadius="3">
+     <Path Data="{StaticResource IconTable}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionAmber}" StrokeThickness="1.6" StrokeJoin="Round"/>
+    </Border>
+    <Border x:Name="TabBadgeStructure" IsVisible="{Binding IsStructureTab}" Background="{DynamicResource ActionGreenSoftBackground}" CornerRadius="3">
+     <Path Data="{StaticResource IconFields}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionGreen}" StrokeThickness="1.6" StrokeJoin="Round"/>
+    </Border>
+    <Border x:Name="TabBadgeCatalog" IsVisible="{Binding IsCatalogTab}" Background="{DynamicResource ActionPurpleSoftBackground}" CornerRadius="3">
+     <Path Data="{StaticResource IconList}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionPurple}" StrokeThickness="1.7" StrokeLineCap="Round"/>
+    </Border>
+    <Border x:Name="TabBadgeRedis" IsVisible="{Binding IsRedisTab}" Background="#DC382D" CornerRadius="3">
+     <TextBlock Text="R" Foreground="#FFFFFF" FontSize="10" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+   </Grid>
   </DataTemplate>
  </Window.Resources>
  <Window.Styles>
@@ -93,6 +114,7 @@
   <Style Selector="WrapPanel.redisBar Button"><Setter Property="Margin" Value="0,0,6,4"/></Style>
   <Style Selector="WrapPanel.redisBar TextBox"><Setter Property="Margin" Value="0,0,6,4"/></Style>
   <Style Selector="Button.toolbar.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
+  <Style Selector="Button.toolIcon.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Style>
   <Style Selector="Border.toolSeparator">
    <Setter Property="Width" Value="1"/>
    <Setter Property="Height" Value="30"/>
@@ -293,6 +315,18 @@
   </Style>
   <Style Selector="Border.pane"><Setter Property="Background" Value="{DynamicResource PanelBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="6"/></Style>
   <Style Selector="Border.catalogActions"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="8,5"/></Style>
+  <Style Selector="TabControl#StructureSubTabs"><Setter Property="Margin" Value="8,2,8,8"/></Style>
+  <Style Selector="TabControl#StructureSubTabs TabItem"><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="10,4"/><Setter Property="FontSize" Value="12"/></Style>
+  <Style Selector="Button.drawerTab"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="8,3"/><Setter Property="MinHeight" Value="26"/><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/></Style>
+  <Style Selector="Button.drawerTab:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ToolbarHover}"/></Style>
+  <Style Selector="Button.drawerTab.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style Selector="Border.drawerField"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="10,7"/></Style>
+  <Style Selector="TextBlock.drawerLabel"><Setter Property="FontSize" Value="11.5"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="VerticalAlignment" Value="Top"/></Style>
+  <Style Selector="TextBlock.drawerValue"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style Selector="TextBlock.drawerFieldName"><Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource WorkspaceText}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+  <Style Selector="TextBlock.drawerFieldMeta"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style Selector="Border.drawerTag"><Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/><Setter Property="CornerRadius" Value="3"/><Setter Property="Padding" Value="4,1"/><Setter Property="Margin" Value="4,0,0,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style Selector="Border.drawerTag TextBlock"><Setter Property="FontSize" Value="9.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Style>
  </Window.Styles>
  <Grid RowDefinitions="Auto,Auto,*,Auto">
   <Border x:Name="AppTitleBar" Grid.Row="0" Classes="titleBar" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,0,0,1">
@@ -453,7 +487,7 @@
           <Path IsVisible="{Binding IsCategory}" Data="{StaticResource IconFolder}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionAmber}" Fill="{DynamicResource FolderFill}" StrokeThickness="1.4" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsQueryFolder}" Data="{StaticResource IconFolder}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource AccentSoftBackground}" StrokeThickness="1.4" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsSavedQuery}" Data="{StaticResource IconQuery}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
-          <Path IsVisible="{Binding IsTable}" Data="{StaticResource IconTable}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
+          <Path IsVisible="{Binding IsTable}" Data="{StaticResource IconTable}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionAmber}" StrokeThickness="1.3" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsView}" Data="{StaticResource IconView}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3"/>
           <Path IsVisible="{Binding IsOtherObject}" Data="{StaticResource IconObject}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" StrokeJoin="Round"/>
           <Path IsVisible="{Binding IsColumn}" Data="{StaticResource IconColumn}" Width="13" Height="13" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.2" StrokeJoin="Round"/>
@@ -555,19 +589,8 @@
           </TextBox.InnerLeftContent>
          </TextBox>
         </DockPanel>
-        <Button x:Name="SortMenuButton" Classes="toolbar" ToolTip.Tip="排序">
-         <Button.Flyout>
-          <MenuFlyout Placement="BottomEdgeAlignedRight">
-           <MenuItem x:Name="SortFlyoutAscMenu" Header="升序" Click="SortMenuAscending"/>
-           <MenuItem x:Name="SortFlyoutDescMenu" Header="降序" Click="SortMenuDescending"/>
-           <MenuItem x:Name="SortFlyoutResetMenu" Header="恢复默认排序（主键）" Click="SortMenuReset"/>
-          </MenuFlyout>
-         </Button.Flyout>
-         <StackPanel Orientation="Horizontal" Spacing="4">
-          <Path Data="{StaticResource IconSort}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
-          <TextBlock x:Name="SortStateLabel" Text="排序" Classes="secondaryLabel toolbarCollapsible" VerticalAlignment="Center" MaxWidth="96" TextTrimming="CharacterEllipsis"/>
-          <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
-         </StackPanel>
+        <Button x:Name="TableInfoButton" Classes="icon toolIcon" Click="ToggleTableInfoDrawer" ToolTip.Tip="显示或隐藏表详情侧栏（表详情 / DDL / 字段信息）">
+         <Path Data="{StaticResource IconInfo}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round"/>
         </Button>
         <Button Classes="icon toolIcon" x:Name="ColumnSizeButton" Click="SizeColumns" ToolTip.Tip="根据当前结果自动调整列宽">
          <Path Data="M2 3V21M22 3V21M5 12H19M9 8L5 12L9 16M15 8L19 12L15 16" Width="15" Height="14" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
@@ -636,12 +659,26 @@
         </StackPanel>
         <StackPanel x:Name="TableActions" IsVisible="False" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
          <Button x:Name="StructureButton" Classes="toolbar" Click="ActiveTableStructure" ToolTip.Tip="在标签页中查看表结构">
-          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconColumn}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"/><TextBlock Classes="toolbarCollapsible" Text="表结构"/></StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconFields}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Stroke="{DynamicResource ActionGreen}" StrokeThickness="1.5" StrokeJoin="Round"/><TextBlock Classes="toolbarCollapsible" Text="表结构"/></StackPanel>
          </Button>
          <Button x:Name="FilterTableButton" Classes="toolbar" Click="ToggleFilterFromToolbar">
           <StackPanel Orientation="Horizontal" Spacing="5"><Path Data="{StaticResource IconFilter}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeJoin="Round"/><TextBlock Classes="toolbarCollapsible" Text="筛选"/></StackPanel>
          </Button>
          <TextBlock x:Name="ToolbarFilterSummary" Text="" FontSize="11" VerticalAlignment="Center" Margin="2,0,2,0" Foreground="{DynamicResource MutedText}" IsVisible="False"/>
+        <Button x:Name="SortMenuButton" Classes="toolbar" ToolTip.Tip="排序">
+         <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedRight">
+           <MenuItem x:Name="SortFlyoutAscMenu" Header="升序" Click="SortMenuAscending"/>
+           <MenuItem x:Name="SortFlyoutDescMenu" Header="降序" Click="SortMenuDescending"/>
+           <MenuItem x:Name="SortFlyoutResetMenu" Header="恢复默认排序（主键）" Click="SortMenuReset"/>
+          </MenuFlyout>
+         </Button.Flyout>
+         <StackPanel Orientation="Horizontal" Spacing="4">
+          <Path Data="{StaticResource IconSort}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+          <TextBlock x:Name="SortStateLabel" Text="排序" Classes="secondaryLabel toolbarCollapsible" VerticalAlignment="Center" MaxWidth="96" TextTrimming="CharacterEllipsis"/>
+          <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+         </StackPanel>
+        </Button>
          <Button x:Name="RefreshPageButton" Classes="icon toolIcon" Click="RefreshPage" ToolTip.Tip="重新加载表数据">
           <Path Data="{StaticResource IconRefresh}" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
          </Button>
@@ -707,10 +744,7 @@
        <DataTemplate>
         <Border Height="32" Padding="10,0" ToolTip.Tip="{Binding ContextLabel}">
          <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
-          <Path IsVisible="{Binding IsTableTab}" Data="{StaticResource IconTable}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" Margin="0,0,6,0" VerticalAlignment="Center"/>
-          <Path IsVisible="{Binding IsCatalogTab}" Data="{StaticResource IconList}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource ActionAmber}" StrokeThickness="1.5" StrokeLineCap="Round" Margin="0,0,6,0" VerticalAlignment="Center"/>
-          <Path IsVisible="{Binding IsStructureTab}" Data="{StaticResource IconColumn}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Margin="0,0,6,0" VerticalAlignment="Center"/>
-          <Path IsVisible="{Binding IsQueryTab}" Data="{StaticResource IconQuery}" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource IconMutedBrush}" StrokeThickness="1.3" Margin="0,0,6,0" VerticalAlignment="Center"/>
+          <ContentControl Grid.Column="0" Content="{Binding}" ContentTemplate="{StaticResource TabTypeBadgeTemplate}" VerticalAlignment="Center" Margin="0,0,7,0"/>
           <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180"/>
           <Button Grid.Column="2" Classes="tabClose" Click="CloseTabItem" ToolTip.Tip="关闭" Margin="6,0,-2,0">
            <Path Data="{StaticResource IconClose}" Width="9" Height="9" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"/>
@@ -732,10 +766,16 @@
           <ListBox x:Name="OpenTabsList" MaxHeight="330" Tapped="ActivateListedTab">
            <ListBox.ItemTemplate>
             <DataTemplate>
-             <StackPanel Spacing="2" Margin="2,2">
-              <TextBlock Text="{Binding DisplayTitle}" FontSize="13" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="{Binding ContextLabel}" FontSize="11" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"/>
-             </StackPanel>
+             <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,3">
+              <ContentControl Grid.Column="0" Content="{Binding}" ContentTemplate="{StaticResource TabTypeBadgeTemplate}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <StackPanel Grid.Column="1" Spacing="2">
+               <TextBlock Text="{Binding DisplayTitle}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+               <TextBlock Text="{Binding ContextLabel}" FontSize="11" Foreground="{DynamicResource MutedText}" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Border Grid.Column="2" Classes="kindTag" VerticalAlignment="Center" Margin="6,0,0,0">
+               <TextBlock Text="{Binding TypeLabel}"/>
+              </Border>
+             </Grid>
             </DataTemplate>
            </ListBox.ItemTemplate>
           </ListBox>
@@ -763,7 +803,8 @@
      </edit:TextEditor>
     </Border>
     <GridSplitter x:Name="EditorSplitter" Grid.Row="3" ResizeDirection="Rows" HorizontalAlignment="Stretch" Background="{DynamicResource WorkspaceBorder}"/>
-    <Grid Grid.Row="4" x:Name="ResultsPane" RowDefinitions="Auto,*,Auto">
+    <Grid Grid.Row="4" x:Name="ResultsArea" ColumnDefinitions="*,0,0">
+     <Grid Grid.Column="0" x:Name="ResultsPane" RowDefinitions="Auto,*,Auto">
      <Border Grid.Row="1" Classes="pane" BorderThickness="0" CornerRadius="0" ClipToBounds="True">
       <Grid>
       <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True" CanUserSortColumns="True" GridLinesVisibility="All" SelectionMode="Extended" BorderThickness="0" HeadersVisibility="All" RowHeaderWidth="46" ColumnHeaderHeight="42" RowHeight="27">
@@ -853,6 +894,57 @@
          <Path Data="M9 6L15 12L9 18" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
         </Button>
        </StackPanel>
+      </Grid>
+     </Border>
+     </Grid>
+     <GridSplitter Grid.Column="1" x:Name="TableDrawerSplitter" IsVisible="False" Width="4" Background="{DynamicResource WorkspaceBorder}" ResizeDirection="Columns" HorizontalAlignment="Stretch"/>
+     <Border Grid.Column="2" x:Name="TableDrawer" IsVisible="False" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="1,0,0,0" ClipToBounds="True">
+      <Grid RowDefinitions="Auto,Auto,*">
+       <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="12,9,6,6">
+        <Border Grid.Column="0" Width="22" Height="22" CornerRadius="5" Background="{DynamicResource FolderFill}" VerticalAlignment="Center" Margin="0,0,7,0">
+         <Path Data="{StaticResource IconTable}" Width="13" Height="13" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource ActionAmber}" StrokeThickness="1.6" StrokeJoin="Round"/>
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+         <TextBlock x:Name="TableDrawerTitle" Text="表详情" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="TableDrawerSubtitle" Classes="hint" FontSize="10.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+         <Button x:Name="TableDrawerRefreshButton" Classes="icon toolIcon" Click="RefreshTableDrawer" ToolTip.Tip="刷新表详情、DDL 与字段信息">
+          <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Stroke="{DynamicResource MutedText}"/>
+         </Button>
+         <Button x:Name="TableDrawerCloseButton" Classes="icon toolIcon" Click="CloseTableDrawer" ToolTip.Tip="关闭侧栏">
+          <Path Data="{StaticResource IconClose}" Width="11" Height="11" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round" Stroke="{DynamicResource MutedText}"/>
+         </Button>
+        </StackPanel>
+       </Grid>
+       <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="8,0,8,6">
+        <StackPanel Grid.Column="0" x:Name="TableDrawerTabs" Orientation="Horizontal" Spacing="2">
+         <Button x:Name="TableDrawerInfoTab" Classes="drawerTab active" Content="表详情" Click="SelectTableDrawerInfo"/>
+         <Button x:Name="TableDrawerDdlTab" Classes="drawerTab" Content="DDL" Click="SelectTableDrawerDdl"/>
+         <Button x:Name="TableDrawerFieldsTab" Classes="drawerTab" Content="字段信息" Click="SelectTableDrawerFields"/>
+        </StackPanel>
+        <Button x:Name="TableDrawerCopyDdlButton" Grid.Column="1" Classes="toolbar" Content="复制 DDL" FontSize="11" Padding="6,2" MinHeight="24" Click="CopyTableDrawerDdl" ToolTip.Tip="复制当前 DDL" IsEnabled="False"/>
+       </Grid>
+       <Grid Grid.Row="2">
+        <Grid x:Name="TableDrawerInfoPane" RowDefinitions="*,Auto">
+         <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="TableDrawerInfoContent" Margin="12,6,12,10" Spacing="8"/>
+         </ScrollViewer>
+         <Border Grid.Row="1" BorderBrush="{DynamicResource WorkspaceBorder}" BorderThickness="0,1,0,0" Padding="10,7">
+          <StackPanel Spacing="4">
+           <Button x:Name="TableDrawerCountButton" Classes="toolbar" Content="统计精确行数" Click="CountTableRows" HorizontalAlignment="Left" ToolTip.Tip="执行 SELECT COUNT(*) 统计当前表行数；大表可能较慢"/>
+           <TextBlock x:Name="TableDrawerCountText" Classes="hint" Text=""/>
+          </StackPanel>
+         </Border>
+        </Grid>
+        <ScrollViewer x:Name="TableDrawerFieldsPane" IsVisible="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+         <StackPanel x:Name="TableDrawerFieldsContent"/>
+        </ScrollViewer>
+        <Grid x:Name="TableDrawerDdlPane" IsVisible="False" RowDefinitions="Auto,*">
+         <TextBlock Grid.Row="0" x:Name="TableDrawerDdlStatus" Classes="hint" Margin="12,6,12,4"/>
+         <edit:TextEditor Grid.Row="1" x:Name="TableDrawerDdlEditor" IsReadOnly="True" ShowLineNumbers="True" FontSize="12" Padding="8,4" WordWrap="False"/>
+        </Grid>
+       </Grid>
       </Grid>
      </Border>
     </Grid>
@@ -973,7 +1065,7 @@
      <Grid RowDefinitions="Auto,*">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,10,10,8">
        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Path Data="{StaticResource IconColumn}" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" VerticalAlignment="Center"/>
+        <Path Data="{StaticResource IconFields}" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource ActionGreen}" StrokeThickness="1.6" VerticalAlignment="Center"/>
         <TextBlock x:Name="StructureTitle" Text="表结构" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
        </StackPanel>
        <TextBlock Grid.Column="1" x:Name="StructureSubtitle" Classes="hint" Margin="12,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}"/>
