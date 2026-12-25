@@ -15,12 +15,18 @@ public static class DataValues
         sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float=>Convert.ToString(value,CultureInfo.InvariantCulture)!,
         _=>String(Convert.ToString(value,CultureInfo.InvariantCulture)??"",kind)};
     public static string String(string text,DatabaseKind kind)=>kind switch{
-        // An introduced literal is coercible. CONVERT(... USING utf8mb4) has the same
-        // coercibility as a column and can conflict with the column's collation.
-        DatabaseKind.MySQL=>"_utf8mb4 X'"+Convert.ToHexString(Encoding.UTF8.GetBytes(text))+"'",
+        // 引入符字面量可强制转换，避免与列排序规则冲突；普通文本保持可读，含反斜杠或控制字符时才退回十六进制
+        DatabaseKind.MySQL=>MySqlString(text),
         DatabaseKind.PostgreSQL=>"E'"+text.Replace("\\","\\\\").Replace("'","''")+"'",
         DatabaseKind.SqlServer=>"N'"+text.Replace("'","''")+"'",
         _=>"'"+text.Replace("\\","\\\\").Replace("'","\\'")+"'"};
+    private static string MySqlString(string text)
+    {
+        if(text.Length==0)return "_utf8mb4''";
+        if(text.Any(char.IsControl) || text.Contains('\\'))
+            return "_utf8mb4 X'"+Convert.ToHexString(Encoding.UTF8.GetBytes(text))+"'";
+        return "_utf8mb4'"+text.Replace("'","''")+"'";
+    }
     public static object? ForColumn(object? value,ColumnInfo column,DatabaseKind kind)
     {
         if(value is JsonElement element)value=element.ValueKind switch{JsonValueKind.Null=>null,JsonValueKind.String=>element.GetString(),JsonValueKind.True=>true,JsonValueKind.False=>false,_=>element.ToString()};

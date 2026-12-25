@@ -72,7 +72,10 @@ internal static class MySqlWorkflowChecks
         check(large.Feed("END//").Single().Sql.EndsWith("END"),"long MySQL routine stays intact across 15000 lines");
         await using var db=DbProviderFactory.Create(new(){Kind=kind});
         check(new TableFilter(false,[new("tenant_code",FilterOp.Equal,"000004")]).Build(db,kind,[new("tenant_code","varchar(32)",true,false,"","")])
-            =="`tenant_code` = _utf8mb4 X'303030303034'","MySQL equality preserves leading zeros with a coercible UTF8 literal");
+            =="`tenant_code` = _utf8mb4'000004'","MySQL equality preserves leading zeros with a coercible UTF8 literal");
+        check(DataValues.Literal("全矿井AI视频分析平台",kind)=="_utf8mb4'全矿井AI视频分析平台'"
+            && DataValues.Literal("O'Brien",kind)=="_utf8mb4'O''Brien'"
+            && DataValues.Literal("a\\b",kind)=="_utf8mb4 X'615C62'","MySQL copy literals stay readable and escape quotes safely");
     }
 
     public static async Task CheckDatabase(IDbProvider db,string database,CancellationToken ct)
