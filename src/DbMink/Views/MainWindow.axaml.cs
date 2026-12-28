@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
             node.IsExpanded=item.IsExpanded;
             if(!item.IsExpanded){if(node.IsDatabase)node.IsOpen=false;return;}
             if(node.IsConnection&&!_vm.IsOpen(node.Profile)&&!node.Loaded&&!await EnsureConnectionOpenForTreeAsync(node)){node.IsExpanded=false;return;}
+            if(node.IsColumnCategory){await _vm.EnsureColumnCategoryAsync(node);return;}
             if(node.IsLazyCategory){await _vm.EnsureLazyCategoryAsync(node);return;}
             if(!node.Loaded&&!_vm.Busy)await _vm.ExpandAsync(node);
             if(node.IsDatabase)node.IsOpen=true;
@@ -428,7 +429,9 @@ public sealed partial class MainWindow : Window
             if(!node.Loaded)return;
             node.IsOpen=true;node.IsExpanded=true;
             await RefreshDatabasePicker();
-            await ShowTableCatalogAsync(MainViewModel.CloneForDatabase(node.Profile,node.Database));
+            // TDengine 对象树只加载超级表骨架，表列表仍需自行读取；其他库直接复用树中已加载的对象
+            var preloaded=node.Profile.Kind==DatabaseKind.TDengine?null:LoadedTreeObjects(node);
+            await ShowTableCatalogAsync(MainViewModel.CloneForDatabase(node.Profile,node.Database),preloaded:preloaded);
             return;
         }
         if(!FlushGridEdits())return;

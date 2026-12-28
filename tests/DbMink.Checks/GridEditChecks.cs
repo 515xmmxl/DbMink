@@ -65,6 +65,11 @@ internal static class GridEditChecks
             window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
         }
+        void ClickMenu(string name)
+        {
+            window.FindControl<MenuItem>(name)!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
+        }
         Window? Dialog()=>window.OwnedWindows.LastOrDefault(w=>w.IsVisible&&w.Title=="设置单元格值");
         bool ApplyDialog(string value,out Window? dialog)
         {
@@ -112,8 +117,8 @@ internal static class GridEditChecks
 
             ClickCell(rows,0,1);
             ClickCell(rows,2,1,RawInputModifiers.Shift);
-            ClickButton("SetCellValueButton");
-            check(WaitFor(()=>Dialog() is not null),"set value toolbar action opens the value dialog");
+            ClickMenu("SetCellValueMenu");
+            check(WaitFor(()=>Dialog() is not null),"set value context menu opens the value dialog");
             check(ApplyDialog("Batch",out var valueDialog)&&WaitFor(()=>valueDialog?.IsVisible==false),"applying a single column value closes the dialog");
             RenderNow();
             check(rows[0].Row[1].Equals("Batch")&&rows[1].Row[1].Equals("Batch")&&rows[2].Row[1].Equals("Batch")&&tab.Edits.PendingCount==3,
@@ -123,7 +128,7 @@ internal static class GridEditChecks
 
             ClickCell(rows,0,2);
             ClickCell(rows,2,2,RawInputModifiers.Shift);
-            ClickButton("SetCellValueButton");
+            ClickMenu("SetCellValueMenu");
             check(WaitFor(()=>Dialog() is not null),"set value dialog opens for a numeric column");
             check(ApplyDialog("not-an-int",out var invalidDialog)&&invalidDialog is {IsVisible:true},"invalid input keeps the set value dialog open");
             check(invalidDialog!.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Classes.Contains("error")&&!string.IsNullOrWhiteSpace(t.Text))&&(int)rows[0].Row[2]==10&&(int)rows[1].Row[2]==20,
@@ -133,7 +138,7 @@ internal static class GridEditChecks
 
             ClickCell(rows,0,2);
             ClickCell(rows,2,2,RawInputModifiers.Shift);
-            ClickButton("FillDownButton");
+            ClickMenu("FillDownMenu");
             RenderNow();
             check((int)rows[1].Row[2]==10&&(int)rows[2].Row[2]==10&&tab.Edits.PendingCount==2,"fill down copies the first selected row down the column");
             tab.Edits.Revert();RenderNow();
@@ -141,7 +146,7 @@ internal static class GridEditChecks
             ClickCell(rows,0,0);
             ClickCell(rows,2,1,RawInputModifiers.Shift);
             vm.Logs.Clear();
-            ClickButton("NullCellButton");
+            ClickMenu("NullCellMenu");
             RenderNow();
             check(rows[0].Row.IsNull(1)&&rows[1].Row.IsNull(1)&&rows[2].Row.IsNull(1),"batch set NULL applies to every nullable selected cell");
             check((long)rows[0].Row[0]==1&&(long)rows[1].Row[0]==2&&vm.Logs.Any(l=>l.Contains("跳过 3 个只读单元格")),"batch set NULL skips read-only columns and reports the skipped count");
@@ -188,9 +193,32 @@ internal static class GridEditChecks
             ClickCell(rows,0,1);
             window.KeyTextInput("Typed");Pump();
             check(WaitFor(()=>grid.GetVisualDescendants().OfType<TextBox>().Any(t=>t.IsEffectivelyVisible&&t.Text=="Typed")),"typing on a selected cell enters edit mode with the typed text");
+            RenderNow();
+            var editingCell=Cell(rows,0,1);
+            var editingBox=grid.GetVisualDescendants().OfType<TextBox>().First(t=>t.IsEffectivelyVisible);
+            check(editingBox.Bounds.Height>=editingCell.Bounds.Height-2&&editingBox.Bounds.Width>=editingCell.Bounds.Width-3,
+                $"cell editor fills the cell (editor={editingBox.Bounds.Width:0}x{editingBox.Bounds.Height:0}, cell={editingCell.Bounds.Width:0}x{editingCell.Bounds.Height:0})");
             window.KeyPress(Key.Enter,RawInputModifiers.None);Pump();
             check(WaitFor(()=>rows[0].Row[1].Equals("Typed")),"Enter commits typed cell input and moves down");
             check(selection().Count==1&&selection().Single().Column==1,"Enter moves the active cell down after committing");
+            tab.Edits.Revert();RenderNow();
+
+            ClickCell(rows,0,1);
+            ClickCell(rows,1,2,RawInputModifiers.Shift);
+            window.KeyTextInput("42");Pump();
+            check(WaitFor(()=>grid.GetVisualDescendants().OfType<TextBox>().Any(t=>t.IsEffectivelyVisible&&t.Text=="42")),"typing on a multi-cell selection keeps the range and enters edit mode");
+            window.KeyPress(Key.Enter,RawInputModifiers.None);Pump();
+            check(WaitFor(()=>rows[0].Row[1]?.ToString()=="42"&&rows[1].Row[1]?.ToString()=="42"&&(int)rows[0].Row[2]==42&&(int)rows[1].Row[2]==42),
+                "committing a typed value fills the entire multi-cell selection");
+            tab.Edits.Revert();RenderNow();
+
+            ClickCell(rows,0,1);
+            check(window.FindControl<MenuItem>("DeleteRowMenu") is {IsEnabled:true},"result context menu offers delete selected rows for an editable selection");
+            window.KeyTextInput("S");Pump();
+            window.KeyPress(Key.S,RawInputModifiers.Control);Pump();
+            check(WaitFor(()=>window.OwnedWindows.Any(w=>w.IsVisible&&w.Title=="确认操作")),"Ctrl+S in the result grid asks to commit staged edits");
+            if(window.OwnedWindows.LastOrDefault(w=>w.IsVisible) is { } commitDialog)commitDialog.Close();
+            Pump();
             tab.Edits.Revert();RenderNow();
 
             ClickCell(rows,0,0);

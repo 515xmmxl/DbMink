@@ -80,6 +80,17 @@ public sealed partial class MainWindow
         _catalogEntries.Remove(tab);
     }
 
+    private static bool IsCatalogObject(DbObject obj) => obj.Kind is "表" or "视图" or "普通表" or "子表" or "超级表";
+
+    // 双击数据库节点时对象树已加载完整对象列表，直接复用可避免再查一次元数据
+    private static IReadOnlyList<DbObject> LoadedTreeObjects(ObjectNode node)
+        => node.Children.SelectMany(category => category.Children)
+            .Select(item => item.Object)
+            .Where(obj => obj is not null && IsCatalogObject(obj))
+            .Cast<DbObject>()
+            .DistinctBy(obj => (obj.Schema, obj.Name, obj.Kind))
+            .ToArray();
+
     private Task EnsureCatalogLoadedAsync(QueryTab tab, bool forceReload = false)
     {
         if (!tab.IsCatalogTab || tab.Connection is not { } profile) return Task.CompletedTask;
@@ -108,14 +119,16 @@ public sealed partial class MainWindow
         entry.Profile = profile;
         if (ReferenceEquals(_vm.Tab, tab)) ApplyCatalogTabToPanel(tab, force: true);
 
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await using var provider = _vm.CreateProvider(profile);
             var objects = await provider.ObjectsLiteAsync(profile.Database, ct);
             if (version != entry.Version || ct.IsCancellationRequested) return;
-            entry.Tables = objects.Where(o => o.Kind is "表" or "视图" or "普通表" or "子表" or "超级表")
+            entry.Tables = objects.Where(IsCatalogObject)
                 .OrderBy(o => o.Schema).ThenBy(o => o.Name).ToArray();
             entry.HasLoaded = true;
+            _vm.Log($"表列表已加载 · {entry.Tables.Count} 个表与视图 · {watch.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException)
         {
@@ -143,7 +156,7 @@ public sealed partial class MainWindow
 
     private Task ShowTableCatalog() => ShowTableCatalogAsync(_vm.CurrentProfile, forceReload: true);
 
-    private async Task ShowTableCatalogAsync(ConnectionProfile? profile, bool retargetCurrent = false, bool forceReload = false)
+    private async Task ShowTableCatalogAsync(ConnectionProfile? profile, bool retargetCurrent = false, bool forceReload = false, IReadOnlyList<DbObject>? preloaded = null)
     {
         if (profile is null || string.IsNullOrWhiteSpace(profile.Database))
         {
@@ -186,6 +199,17 @@ public sealed partial class MainWindow
         {
             _vm.Tab = tab;
             if (!ReferenceEquals(_vm.Tab, tab)) _vm.SelectTab(tab);
+        }
+        if (preloaded is not null)
+        {
+            var entry = GetCatalogEntry(tab);
+            entry.Cancellation?.Cancel();
+            entry.Version++;
+            entry.LoadTask = null;
+            entry.Loading = false;
+            entry.Error = null;
+            entry.Tables = preloaded.Where(IsCatalogObject).OrderBy(o => o.Schema).ThenBy(o => o.Name).ToArray();
+            entry.HasLoaded = true;
         }
         ApplyCatalogTabToPanel(tab, force: true);
         await EnsureCatalogLoadedAsync(tab, forceReload: forceReload || dbChanged);

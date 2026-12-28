@@ -4,6 +4,7 @@ import argparse
 import datetime
 import email.utils
 import hashlib
+from html import escape
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -12,8 +13,45 @@ NS = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
 ET.register_namespace('sparkle', NS)
 
 
+def render_release_notes_html(notes, version):
+    """把 CI 汇总的 Markdown 说明转成 WinSparkle 可直接内嵌显示的最小 HTML。"""
+    lines = []
+    in_list = False
+    for raw in notes.splitlines():
+        line = raw.strip()
+        if line.startswith('### '):
+            if in_list:
+                lines.append('</ul>')
+                in_list = False
+            lines.append(f'<h2>{escape(line[4:].strip())}</h2>')
+        elif line.startswith('- '):
+            if not in_list:
+                lines.append('<ul>')
+                in_list = True
+            lines.append(f'<li>{escape(line[2:].strip())}</li>')
+        elif line:
+            if in_list:
+                lines.append('</ul>')
+                in_list = False
+            lines.append(f'<p>{escape(line)}</p>')
+    if in_list:
+        lines.append('</ul>')
+    body = '\n'.join(lines) or f'<p>DbMink {escape(version)} 发布。</p>'
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>DbMink {escape(version)} 更新说明</title>
+<style>body{{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;max-width:680px;margin:24px auto;padding:0 16px;color:#1f2937;line-height:1.7}}h1{{font-size:20px}}h2{{font-size:15px;margin:20px 0 8px}}li{{margin:4px 0}}p{{margin:6px 0}}</style></head>
+<body><h1>DbMink {escape(version)} 更新说明</h1>{body}</body></html>
+'''
+
+
 def generate(directory, repository, version, signer, key_file, release_notes=None):
     directory = Path(directory)
+    owner, repo = repository.split('/', 1)
+    pages_base = f'https://{owner}.github.io/{repo}/stable'
+    notes_page = None
+    if release_notes:
+        notes_page = directory / f'release-notes-v{version}.html'
+        notes_page.write_text(render_release_notes_html(release_notes, version), encoding='utf-8')
     assets = {
         'osx-arm64': f'DbMink-{version}-osx-arm64.dmg',
         'osx-x64': f'DbMink-{version}-osx-x64.dmg',
@@ -44,7 +82,10 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
             if release_notes:
                 ET.SubElement(item, 'description', {f'{{{NS}}}format': 'markdown'}).text = release_notes
         else:
-            ET.SubElement(item, f'{{{NS}}}releaseNotesLink').text = f'https://github.com/{repository}/releases/tag/v{version}'
+            # WinSparkle 在更新窗口内直接渲染该 HTML 说明，避免再跳转 GitHub Release 页面
+            ET.SubElement(item, f'{{{NS}}}minimumSystemVersion').text = '10.0'
+            notes_url = f'{pages_base}/release-notes-v{version}.html' if notes_page else f'https://github.com/{repository}/releases/tag/v{version}'
+            ET.SubElement(item, f'{{{NS}}}releaseNotesLink').text = notes_url
         attrs.update(url=f'https://github.com/{repository}/releases/download/v{version}/{name}',
                      type='application/octet-stream')
         attrs[f'{{{NS}}}os'] = 'windows' if rid.startswith('win') else 'macos'
@@ -66,6 +107,8 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
                        check=True, capture_output=True, text=True)
     files = [directory / name for name in assets.values()]
     files += sorted(directory.glob('appcast-*.xml'))
+    if notes_page is not None:
+        files.append(notes_page)
     checksums = []
     for path in files:
         with path.open('rb') as stream:
@@ -80,7 +123,7 @@ if __name__ == '__main__':
     p.add_argument('--version', required=True)
     p.add_argument('--signer', required=True)
     p.add_argument('--key-file', required=True)
-    p.add_argument('--release-notes-file', help='Markdown release notes embedded in macOS feed items')
+    p.add_argument('--release-notes-file', help='Markdown release notes embedded in macOS feeds and hosted for Windows WinSparkle')
     a = p.parse_args()
     notes = Path(a.release_notes_file).read_text(encoding='utf-8').strip() if a.release_notes_file else None
     generate(a.directory, a.repository, a.version, a.signer, a.key_file, notes)

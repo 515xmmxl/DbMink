@@ -42,10 +42,19 @@ public interface IPagedObjectProvider
     Task<long> TableRankAsync(string database,string? stableName,string name,CancellationToken ct);
     Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(string database,CancellationToken ct);
 }
+// Optional capability: only tables/views, used when stored routines and triggers are not needed.
+public interface ILiteObjectProvider
+{
+    Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(string database,CancellationToken ct);
+}
 public static class DbProviderExtensions
 {
     public static Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(this IDbProvider provider,string database,CancellationToken ct)
-        => provider is IPagedObjectProvider paged ? paged.ObjectsLiteAsync(database,ct) : provider.ObjectsAsync(database,ct);
+    {
+        if(provider is IPagedObjectProvider paged)return paged.ObjectsLiteAsync(database,ct);
+        if(provider is ILiteObjectProvider lite)return lite.ObjectsLiteAsync(database,ct);
+        return provider.ObjectsAsync(database,ct);
+    }
 }
 // In-memory paging used when a wrapper hides a paging provider; keeps the same ordering as the server.
 public static class ObjectPaging

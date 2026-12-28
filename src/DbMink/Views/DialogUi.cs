@@ -26,8 +26,13 @@ internal static class DialogUi
         // Avalonia keeps the previous window's focused element when a dialog without text input opens,
         // and Escape is only routed to the window that owns the focused element.
         if(window.FocusManager?.GetFocusedElement() is Visual focused && focused.GetVisualRoot()==window)return;
-        window.GetVisualDescendants().OfType<InputElement>()
-            .FirstOrDefault(e=>e.Focusable&&e.IsEffectivelyEnabled&&e.IsEffectivelyVisible)?.Focus();
+        var candidates=window.GetVisualDescendants().OfType<InputElement>()
+            .Where(e=>e.Focusable&&e.IsEffectivelyEnabled&&e.IsEffectivelyVisible).ToArray();
+        // 表单优先聚焦第一个可编辑输入框；确认框则聚焦默认按钮，避免落在“取消”上
+        var target=candidates.FirstOrDefault(e=>e is TextBox{IsReadOnly:false})
+            ?? candidates.FirstOrDefault(e=>e is Button{IsDefault:true})
+            ?? candidates.FirstOrDefault();
+        target?.Focus();
     }
 
     public static Border Header(string title,string? subtitle=null)
@@ -132,7 +137,7 @@ internal static class DialogUi
         var body=new Border{Padding=new Thickness(24,20,24,12),Child=new TextBlock{Text=$"“{itemName}”有尚未保存的修改。切换前如何处理？",TextWrapping=TextWrapping.Wrap,LineHeight=20}};
         var cancel=Secondary("取消",()=>dialog.Close(UnsavedDraftChoice.Cancel),88);
         var discard=Danger("放弃修改",()=>dialog.Close(UnsavedDraftChoice.Discard));discard.MinWidth=96;
-        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);
+        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);save.IsDefault=true;
         dialog.Content=Shell("未保存的修改","修改会立即写入 Redis，关闭前请确认处理方式",body,Footer(null,cancel,discard,save));
         return await dialog.ShowDialog<UnsavedDraftChoice>(owner);
     }
@@ -145,7 +150,7 @@ internal static class DialogUi
         var body=new Border{Padding=new Thickness(24,20,24,12),Child=new ScrollViewer{MaxHeight=320,Content=new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=20}}};
         var cancel=Secondary("取消",()=>dialog.Close(UnsavedDraftChoice.Cancel),88);
         var discard=Danger("不保存",()=>dialog.Close(UnsavedDraftChoice.Discard));discard.MinWidth=96;
-        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);save.IsEnabled=canSave;
+        var save=Primary("保存",()=>dialog.Close(UnsavedDraftChoice.Save),88);save.IsEnabled=canSave;save.IsDefault=true;
         dialog.Content=Shell("未保存的修改","选择“保存”会写入脚本或提交表数据改动；关闭前请选择处理方式",body,Footer(null,cancel,discard,save));
         return await dialog.ShowDialog<UnsavedDraftChoice>(owner);
     }
@@ -158,7 +163,11 @@ internal static class DialogUi
         var body=new Border{Padding=new Thickness(24,20,24,12),Child=new ScrollViewer{
             MaxHeight=340,Content=new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=20}}};
         var cancel=Secondary("取消",()=>dialog.Close(false),88);
-        Button confirm=confirmText.Contains("删除")||confirmText.Contains("放弃")?Danger(confirmText,()=>dialog.Close(true)):Primary(confirmText,()=>dialog.Close(true),88);
+        bool danger=confirmText.Contains("删除")||confirmText.Contains("放弃");
+        Button confirm=danger?Danger(confirmText,()=>dialog.Close(true)):Primary(confirmText,()=>dialog.Close(true),88);
+        // 普通确认默认聚焦主按钮并支持 Enter；删除/放弃等危险操作默认停在“取消”，避免误按回车
+        if(danger)cancel.IsDefault=true;
+        else confirm.IsDefault=true;
         dialog.Content=Shell(title,null,body,Footer(null,cancel,confirm));
         return await dialog.ShowDialog<bool>(owner);
     }

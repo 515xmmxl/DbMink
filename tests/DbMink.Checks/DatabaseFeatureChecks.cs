@@ -135,7 +135,7 @@ internal static class DatabaseFeatureChecks
         var openStructureMethod=typeof(MainWindow).GetMethod("OpenStructureTabAsync",flags)!;
         var closeTabMethod=typeof(MainWindow).GetMethod("CloseTabAsync",flags)!;
         var retainedQueryTab=vm.Tab!;retainedQueryTab.Sql="SELECT 'keep this draft'";var retainedSql=retainedQueryTab.Sql;
-        AwaitTask((Task)showCatalogMethod.Invoke(window,[MainViewModel.CloneForDatabase(profile,"warehouse"),false,true])!);
+        AwaitTask((Task)showCatalogMethod.Invoke(window,[MainViewModel.CloneForDatabase(profile,"warehouse"),false,true,null])!);
         Dispatcher.UIThread.RunJobs();window.UpdateLayout();
         var catalogTab=vm.Tab!;
         var filter=window.FindControl<TextBox>("TableCatalogFilter")!;
@@ -270,6 +270,15 @@ internal static class DatabaseFeatureChecks
         var tabsBeforeOpen=vm.Tabs.Count;
         await vm.OpenTableAsync(new(){Profile=profile,Database="sales",Object=first.Table},100);
         check(vm.Tabs.Count==tabsBeforeOpen&&ReferenceEquals(vm.Tab,first),"reopening a table reuses its tab and preserves local state");
+        var fieldsTable=new DbObject("sales","public","orders","表");
+        var fieldsNode=new ObjectNode{Label="orders",Profile=profile,Database="sales",Object=fieldsTable,Kind=ObjectNodeKind.Table};
+        await vm.ExpandAsync(fieldsNode);
+        var fieldCategory=fieldsNode.Children.SingleOrDefault(n=>n.IsColumnCategory);
+        check(fieldCategory is {ColumnTable:not null}&&fieldCategory.Children.Count==1&&fieldCategory.Children[0].IsHint,
+            "expanding a table creates one lazy field category without loading columns");
+        if(fieldCategory is not null)await vm.EnsureColumnCategoryAsync(fieldCategory);
+        check(fieldCategory is {Label:"字段 (2)"}&&fieldCategory.Children.Count==2&&fieldCategory.Children.All(n=>n.IsColumn),
+            "expanding the field category loads columns and shows their count");
         vm.SelectDatabase("warehouse");vm.NewQuery();check(vm.Tab?.Connection?.Database=="warehouse","new query inherits the selected database");
         foreach(var kind in DatabaseKindExtensions.SqlKinds){
             await using var provider=DbProviderFactory.Create(new(){Kind=kind});var sql=DatabaseDdl.CreateDatabase(provider,kind,"odd ; name");check(sql.Contains(provider.Quote("odd ; name")),kind+" create database quotes identifier");

@@ -356,6 +356,8 @@ jobs:
             else
               printf 'DbMink %s 发布。\n' "$RELEASE_VERSION" > "$notes_file"
             fi
+            test -s "$notes_file" || { echo "首次发布的更新说明为空，拒绝发布" >&2; exit 1; }
+            grep -q '[^[:space:]]' "$notes_file" || { echo "首次发布的更新说明只有空白字符，拒绝发布" >&2; exit 1; }
             exit 0
           fi
           if ! git rev-parse -q --verify "refs/tags/${PREVIOUS_TAG}^{commit}" > /dev/null; then
@@ -406,6 +408,8 @@ jobs:
             emit_section "修复" "$fixes"
             emit_section "优化" "$others"
           } > "$notes_file"
+          test -s "$notes_file" || { echo "更新说明为空，拒绝发布" >&2; exit 1; }
+          grep -q '[^[:space:]]' "$notes_file" || { echo "更新说明只有空白字符，拒绝发布" >&2; exit 1; }
           echo "--- 更新说明预览 ---"
           cat "$notes_file"
       - name: 生成并校验更新源
@@ -443,6 +447,7 @@ jobs:
           PAGES=".release-work/pages"
           mkdir -p "${PAGES}/stable"
           cp artifacts/installers/appcast-*.xml "${PAGES}/stable/"
+          cp artifacts/installers/release-notes-v*.html "${PAGES}/stable/"
           touch "${PAGES}/.nojekyll"
           cat > "${PAGES}/index.html" <<'HTML'
           <!doctype html><meta charset="utf-8"><title>DbMink 更新</title><a href="https://github.com/515xmmxl/DbMink/releases/latest">下载 DbMink for macOS / Windows</a>
@@ -491,3 +496,16 @@ jobs:
               exit 1
             fi
           done
+          NOTES_OK=""
+          for attempt in {1..12}; do
+            if curl -fLsS "${BASE}/release-notes-v${RELEASE_VERSION}.html?release=${RELEASE_TAG}&attempt=${attempt}" -o pages-notes.html \
+              && grep -Fq "DbMink ${RELEASE_VERSION} 更新说明" pages-notes.html; then
+              NOTES_OK=1
+              break
+            fi
+            sleep 5
+          done
+          if [ -z "$NOTES_OK" ]; then
+            echo "Pages 更新说明页不可达或不包含本次版本号" >&2
+            exit 1
+          fi

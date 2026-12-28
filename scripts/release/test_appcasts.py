@@ -37,6 +37,10 @@ class AppcastTests(unittest.TestCase):
                 self.assertEqual(enclosure.get(f'{{{module.NS}}}edSignature'), 'test-signature')
                 self.assertEqual(root.find(f'channel/item/{{{module.NS}}}version').text, '1.2.3')
                 self.assertEqual(enclosure.get(f'{{{module.NS}}}os'), 'windows' if rid.startswith('win') else 'macos')
+                if rid.startswith('win'):
+                    self.assertEqual(root.find(f'channel/item/{{{module.NS}}}minimumSystemVersion').text, '10.0')
+                    self.assertEqual(root.find(f'channel/item/{{{module.NS}}}releaseNotesLink').text,
+                                     'https://github.com/owner/repo/releases/tag/v1.2.3')
             checksums = (directory / 'SHA256SUMS.txt').read_text().splitlines()
             self.assertEqual(len(checksums), 6)
             for line in checksums:
@@ -69,8 +73,17 @@ class AppcastTests(unittest.TestCase):
                 self.assertIsNone(item.find(f'{{{module.NS}}}releaseNotesLink'))
             win_item = ET.parse(directory / 'appcast-win-x64.xml').getroot().find('channel/item')
             self.assertIsNone(win_item.find('description'))
+            self.assertEqual(win_item.find(f'{{{module.NS}}}minimumSystemVersion').text, '10.0')
             self.assertEqual(win_item.find(f'{{{module.NS}}}releaseNotesLink').text,
-                             'https://github.com/owner/repo/releases/tag/v1.2.3')
+                             'https://owner.github.io/repo/stable/release-notes-v1.2.3.html')
+            notes_page = directory / 'release-notes-v1.2.3.html'
+            self.assertTrue(notes_page.is_file())
+            html = notes_page.read_text(encoding='utf-8')
+            self.assertIn('<h1>DbMink 1.2.3 更新说明</h1>', html)
+            self.assertIn('<h2>新功能</h2>', html)
+            self.assertIn('<li>支持显示升级说明</li>', html)
+            checksums = (directory / 'SHA256SUMS.txt').read_text().splitlines()
+            self.assertEqual(len(checksums), 7)
 
     def test_missing_installer_prevents_release_feed(self):
         with tempfile.TemporaryDirectory() as temp:

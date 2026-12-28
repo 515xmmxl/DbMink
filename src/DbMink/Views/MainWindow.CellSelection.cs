@@ -30,6 +30,9 @@ public sealed partial class MainWindow
         Results.AddHandler(InputElement.TextInputEvent,GridTextInput,RoutingStrategies.Tunnel,handledEventsToo:true);
         Results.AddHandler(ScrollViewer.ScrollChangedEvent,(_,_)=>ApplyCellSelectionVisuals(),RoutingStrategies.Bubble,handledEventsToo:true);
         Results.AddHandler(ContextRequestedEvent,GridContextRequested,RoutingStrategies.Tunnel,handledEventsToo:true);
+        Results.PreparingCellForEdit+=GridPreparingCellForEdit;
+        Results.CellEditEnding+=GridCellEditEnding;
+        Results.CellEditEnded+=GridCellEditEnded;
         Results.ContextMenu!.Opening+=(_,_)=>UpdateCellMenuState();
         Results.LoadingRow+=(_,_)=>Dispatcher.UIThread.Post(ApplyCellSelectionVisuals);
     }
@@ -257,6 +260,7 @@ public sealed partial class MainWindow
 
     private void ResetCellSelection()
     {
+        ResetBatchTyping();
         _cellSelection.Clear();
         _cellAnchor=null;_cellFocus=null;_cellSelectionMode=false;_cellDragActive=false;
         if(Results is not null)ApplyCellSelectionVisuals();
@@ -265,6 +269,7 @@ public sealed partial class MainWindow
     private void ClearCellSelectionMode()
     {
         if(!_cellSelectionMode && _cellSelection.Count==0)return;
+        ResetBatchTyping();
         _cellSelection.Clear();_cellAnchor=null;_cellFocus=null;_cellSelectionMode=false;ApplyCellSelectionVisuals();
     }
 

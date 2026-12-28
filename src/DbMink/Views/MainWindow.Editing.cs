@@ -15,6 +15,7 @@ public sealed partial class MainWindow
         if(tab?.Result is not {} result || index<0 || index>=result.Columns.Count)return;
         var value=selected[index];var raw=PreviewedRawValue(tab,selected,index);
         bool writable=!_vm.Busy&&!Results.IsReadOnly&&session is {CommitUncertain:false}&&session.CanEditColumn(index);
+        if(writable)_vm.CancelPageLoad();
         bool previewed=tab.PreviewColumns?.Contains(index)==true;
         var window=DialogUi.Dialog("字段详情 · "+result.Columns[index],880,620);
         var text=new TextBox{Text=DetailText(previewed?raw??value:value),AcceptsReturn=true,TextWrapping=Avalonia.Media.TextWrapping.Wrap,IsReadOnly=!writable,FontFamily=new("Consolas,monospace")};
@@ -112,6 +113,7 @@ public sealed partial class MainWindow
     private void AddDataRow(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        _vm.CancelPageLoad();
         try{
             if(_resultFilter.Length>0)ClearResultSearch(sender,e);
             var row=session.AddRow();
@@ -125,14 +127,16 @@ public sealed partial class MainWindow
     private async void DeleteDataRow(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Results.IsReadOnly)return;
+        _vm.CancelPageLoad();
         var selected=SelectedRows();
-        if(selected.Length==0 || !await Confirm($"将选中的 {selected.Length} 行标记为删除？点击“提交变更”后才会修改数据库。","标记删除"))return;
+        if(selected.Length==0 || !await Confirm($"将选中的 {selected.Length} 行标记为删除？按 Ctrl+S 或点击“提交变更”后才会修改数据库。","标记删除"))return;
         if(!ReferenceEquals(session,_vm.Tab?.Edits) || _vm.Busy || Results.IsReadOnly)return;
         try{session.DeleteRows(selected.Select(row=>row.Row).ToArray());ResetCellSelection();UpdateSelectionUi();}catch(Exception ex){_vm.Log("无法删除行："+ex.Message);}
     }
     private async void CommitDataEdits(object? sender,RoutedEventArgs e)
     {
         if(!FlushGridEdits() || _vm.Busy || _vm.Tab?.Edits is not {} session)return;
+        _vm.CancelPageLoad();
         int count;
         try{count=session.GetChanges().Count;}catch(Exception ex){_vm.Log(ex.Message);return;}
         if(count==0){_vm.Log("没有需要提交的数据改动。");return;}
@@ -142,6 +146,7 @@ public sealed partial class MainWindow
     private async void RevertDataEdits(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy)return;
+        _vm.CancelPageLoad();
         if(_vm.Tab?.Edits?.CommitUncertain==true){
             if(await Confirm("上次事务可能已提交。请先核对数据库；丢弃本地会话不会撤销服务器上的修改。确定丢弃并重新加载？","丢弃并重新加载")){
                 _vm.DiscardUncertainSession();await Browse(_vm.Tab?.Page??0);

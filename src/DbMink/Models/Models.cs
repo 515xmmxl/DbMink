@@ -171,6 +171,8 @@ public sealed class ObjectNode : Observable
     public string? ParentStable { get; init; }
     public string BaseLabel { get; init; } = "";
     public bool IsLazyCategory { get; init; }
+    public bool IsColumnCategory { get; init; }
+    public DbObject? ColumnTable { get; init; }
     public bool IsLoadMoreHint { get; init; }
     public ObjectNode? LoadMoreOf { get; init; }
     private bool _isExpanded;

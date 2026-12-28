@@ -35,6 +35,7 @@ public sealed partial class MainViewModel
     public void SelectSchema(string schema,bool log=true)
     {
         if(Busy)throw new InvalidOperationException("请等待当前任务完成后再切换命名空间。");
+        CancelPageLoad();
         var profile=Connection??throw new InvalidOperationException("请选择连接。");
         if(profile.Kind!=DatabaseKind.PostgreSQL)return;
         EnsureConnected(profile);
@@ -79,6 +80,7 @@ public sealed partial class MainViewModel
     public void SelectDatabase(string database)
     {
         if(Busy)throw new InvalidOperationException("请等待当前任务完成后再切换数据库。");
+        CancelPageLoad();
         var profile=Connection??throw new InvalidOperationException("请选择连接。");EnsureConnected(profile);
         if(Tab is {} tab){
             EnsureNoPendingEdits(tab);

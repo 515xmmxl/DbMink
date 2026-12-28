@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
         ToolTip.SetTip(AddRowButton,ShortcutTip("新增行","data.addRow"));
         ToolTip.SetTip(DeleteRowButton,ShortcutTip("删除选中行","data.deleteRow"));
-        ToolTip.SetTip(CommitEditsButton,ShortcutTip("提交变更","data.commit"));
+        ToolTip.SetTip(CommitEditsButton,ShortcutTip("提交变更","data.commit")+(OperatingSystem.IsMacOS()?" / ⌘S":" / Ctrl+S"));
         ToolTip.SetTip(RevertEditsButton,ShortcutTip("撤销变更","data.revert"));
         SetGesture(ResultViewCellMenuItem,"data.viewCell");
         SetGesture(ResultCopyRowMenuItem,"data.copyRow");
@@ -111,6 +111,15 @@ public sealed partial class MainWindow
     private async void WorkspaceKeyDown(object? sender,KeyEventArgs e)
     {
         if(e.Key==Key.None||IsModifierKey(e.Key))return;
+        // 数据表格内 Ctrl+S / ⌘S 直接提交事务，避免触发全局“保存脚本”文件选择框
+        if(e.Key==Key.S && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta
+            && Results.IsKeyboardFocusWithin && _vm.Tab?.Edits is not null)
+        {
+            e.Handled=true;
+            if(IsWritableSession(out _))CommitDataEdits(sender,new RoutedEventArgs());
+            else _vm.Log("当前表格只读或连接已关闭，无法提交变更。","Warn");
+            return;
+        }
         if(!_shortcutLookup.TryGetValue(ShortcutCatalog.Canonical(e.Key,e.KeyModifiers),out var action))return;
         if(!ShortcutApplies(action.Scope))return;
         e.Handled=true;

@@ -72,7 +72,7 @@ internal static class BrowseChecks
         probe.Delay=true;
         var pending=vm.BrowseAsync("",0,100);
         vm.Cancel();await pending;
-        check(!vm.Busy && snapshot==(tab.Page,tab.PageSize,tab.Sql,tab.Filter,tab.Edits,tab.Result,tab.Sort),"cancelled page retains the current session");
+        check(!vm.Busy && !vm.PageLoading && snapshot==(tab.Page,tab.PageSize,tab.Sql,tab.Filter,tab.Edits,tab.Result,tab.Sort),"cancelled page retains the current session");
         probe.Delay=false;
         tab.Edits!.Data.Rows[0][2]="draft";
         await vm.SortTableAsync(null);
@@ -131,7 +131,7 @@ internal static class BrowseChecks
         var persist=vm.Settings.PersistLogs;
         void Pump(){
             var deadline=Environment.TickCount64+5000;
-            do{Dispatcher.UIThread.RunJobs();if(!vm.Busy)return;Thread.Sleep(5);}while(Environment.TickCount64<deadline);
+            do{Dispatcher.UIThread.RunJobs();if(!vm.Busy&&!vm.PageLoading)return;Thread.Sleep(5);}while(Environment.TickCount64<deadline);
             throw new TimeoutException(vm.Status);
         }
         void Click(string control){
@@ -140,7 +140,8 @@ internal static class BrowseChecks
         }
         try{
             vm.Settings.PersistLogs=false;
-            factory.SetValue(vm,new Func<ConnectionProfile,IDbProvider>(p=>new PageProvider(p)));
+            var pageProbe=new PageProvider(profile);
+            factory.SetValue(vm,new Func<ConnectionProfile,IDbProvider>(_=>pageProbe));
             vm.Connections.Add(profile);vm.RebuildTree();
             var connection=vm.Nodes.Single(n=>n.Profile.Id==profile.Id);
             connection.Children.Clear();connection.Loaded=true;
@@ -175,6 +176,12 @@ internal static class BrowseChecks
                 "table mode shows the correct page size and hides the editor");
             check(window.FindControl<StackPanel>("TableActions")!.IsVisible && !window.FindControl<StackPanel>("QueryActions")!.IsVisible,
                 "table toolbar replaces query commands when the editor is hidden");
+            pageProbe.Delay=true;
+            window.FindControl<Button>("RefreshPageButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            check(vm.PageLoading&&window.FindControl<ListBox>("QueryTabs")!.IsEnabled&&window.FindControl<Grid>("BrowseBar")!.IsEnabled
+                &&window.FindControl<DataGrid>("Results")!.IsEnabled,"page loading keeps workspace controls enabled instead of graying them out");
+            vm.CancelPageLoad();pageProbe.Delay=false;Pump();
             Click("EditorToggleButton");
             check(window.FindControl<StackPanel>("QueryActions")!.IsVisible,"expanding the table SQL exposes query commands");
             Click("EditorToggleButton");

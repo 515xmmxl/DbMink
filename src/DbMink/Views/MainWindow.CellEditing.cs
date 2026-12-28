@@ -56,17 +56,52 @@ public sealed partial class MainWindow
     {
         if(IsGridEditing())return;
         if(!CanEditCell(row,column,true))return;
+        _vm.CancelPageLoad();
+        ResetBatchTyping();
         if(!_cellSelectionMode || !_cellSelection.Contains((row.Row,column.ColumnIndex)))SelectSingleCell(row,column);
         Results.Focus();
         if(!Results.BeginEdit())_vm.Log("无法进入单元格编辑，请重新选择该单元格。","Warn");
     }
 
+    private bool _batchTypingPending;
+    private bool _batchTypingValueValid;
+    private List<(DataRow Row,int Column)> _batchTypingCells=[];
+
+    private void ResetBatchTyping()
+    {
+        _batchTypingPending=false;
+        _batchTypingValueValid=false;
+        _batchTypingCells=[];
+    }
+
+    // 多选单元格后直接键入时，保留选区并把输入值填充到整个选区
+    private List<(DataRow Row,int Column)>? MultiCellTargets(ResultRow row,ResultTextColumn column)
+    {
+        if(!_cellSelectionMode || _cellSelection.Count<2)return null;
+        if(!_cellSelection.Contains((row.Row,column.ColumnIndex)))return null;
+        var cells=TargetCells();
+        return cells.Count>1?cells:null;
+    }
+
     private void StartEditingCell(ResultRow row,ResultTextColumn column,string initialText)
     {
         if(!CanEditCell(row,column,true))return;
-        SelectSingleCell(row,column);
+        _vm.CancelPageLoad();
+        var batchCells=MultiCellTargets(row,column);
+        if(batchCells is null)
+        {
+            ResetBatchTyping();
+            SelectSingleCell(row,column);
+        }
+        else
+        {
+            _batchTypingPending=true;
+            _batchTypingCells=batchCells;
+            SetGridCurrent(row,column);
+            ApplyCellSelectionVisuals();
+        }
         Results.Focus();
-        if(!Results.BeginEdit()){_vm.Log("无法进入单元格编辑，请重新选择该单元格。","Warn");return;}
+        if(!Results.BeginEdit()){ResetBatchTyping();_vm.Log("无法进入单元格编辑，请重新选择该单元格。","Warn");return;}
         Dispatcher.UIThread.Post(()=>{
             if(!IsGridEditing())return;
             var editor=Results.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t=>t.IsEffectivelyVisible);
@@ -77,18 +112,81 @@ public sealed partial class MainWindow
         },DispatcherPriority.Input);
     }
 
+    private void GridCellEditEnding(object? sender,DataGridCellEditEndingEventArgs e)
+    {
+        if(!_batchTypingPending)return;
+        _batchTypingValueValid=false;
+        if(e.EditAction!=DataGridEditAction.Commit)return;
+        if(e.Column is not ResultTextColumn column || _vm.Tab?.Edits is not {} session)return;
+        if(e.EditingElement is not TextBox editor)return;
+        try{
+            // 先在活动列上验证输入，避免活动单元格无效时仍把旧值填到其他列
+            DataValues.ForColumn(editor.Text??"",session.Columns[column.ColumnIndex],session.Kind);
+            _batchTypingValueValid=true;
+        }catch{_batchTypingValueValid=false;}
+    }
+
+    private DataGridCell? _paddedEditingCell;
+
+    // 单元格默认有 7px 横向内边距；编辑时临时清零，让输入框真正铺满单元格
+    private void GridPreparingCellForEdit(object? sender,DataGridPreparingCellForEditEventArgs e)
+    {
+        RestoreEditingCellPadding();
+        if(AncestorOrSelf<DataGridCell>(e.EditingElement) is not {} cell)return;
+        _paddedEditingCell=cell;
+        cell.Padding=new Thickness(0);
+    }
+
+    private void RestoreEditingCellPadding()
+    {
+        _paddedEditingCell?.ClearValue(DataGridCell.PaddingProperty);
+        _paddedEditingCell=null;
+    }
+
+    private void GridCellEditEnded(object? sender,DataGridCellEditEndedEventArgs e)
+    {
+        RestoreEditingCellPadding();
+        if(!_batchTypingPending)return;
+        var cells=_batchTypingCells;
+        bool valid=_batchTypingValueValid;
+        ResetBatchTyping();
+        if(e.EditAction!=DataGridEditAction.Commit || !valid || cells.Count<2)return;
+        if(e.Column is not ResultTextColumn column || Results.SelectedItem is not ResultRow row)return;
+        if(_vm.Busy || Results.IsReadOnly || _vm.Tab?.Edits is not {} session)return;
+        object? value=row[column.ColumnIndex];
+        if(value is DBNull)value=null;
+        var inputs=cells
+            .Where(cell=>!(ReferenceEquals(cell.Row,row.Row)&&cell.Column==column.ColumnIndex))
+            .Select(cell=>new CellEditInput(cell.Row,cell.Column,value)).ToArray();
+        if(inputs.Length==0)return;
+        int applied=0,skipped=0;
+        // 按列分别转换：某一列类型不接受该值时只跳过该列，其余列照常填充
+        foreach(var group in inputs.GroupBy(cell=>cell.Column))
+        {
+            try{
+                var result=session.SetValues(group.ToArray());
+                applied+=result.Applied;skipped+=result.SkippedReadOnly;
+            }catch{skipped+=group.Count();}
+        }
+        if(applied>0)_vm.Log($"已填充选区 {applied} 个单元格"+(skipped>0?$"，跳过 {skipped} 个":"")+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。",skipped>0?"Warn":"Info");
+        else _vm.Log("未能填充选区：所选列的数据类型不接受该输入。","Warn");
+        UpdateEditControls();
+        UpdateSelectionUi();
+    }
+
     private void LogBatchResult(string action,EditBatchResult result,string? extra=null)
     {
         var parts=new List<string>{$"{action} {result.Applied} 个单元格"};
         if(result.SkippedReadOnly>0)parts.Add($"跳过 {result.SkippedReadOnly} 个只读单元格");
         if(result.SkippedNotNull>0)parts.Add($"跳过 {result.SkippedNotNull} 个不允许 NULL 的单元格");
         if(!string.IsNullOrEmpty(extra))parts.Add(extra);
-        _vm.Log(string.Join("，",parts)+"；改动已暂存，点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||result.SkippedNotNull>0?"Warn":"Info");
+        _vm.Log(string.Join("，",parts)+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||result.SkippedNotNull>0?"Warn":"Info");
     }
 
     private void SetCellNull(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        _vm.CancelPageLoad();
         var cells=TargetCells();
         if(cells.Count==0){_vm.Log("请先选择要设为 NULL 的单元格。","Warn");return;}
         try{
@@ -108,6 +206,7 @@ public sealed partial class MainWindow
     private void FillDown(object? sender,RoutedEventArgs e)
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        _vm.CancelPageLoad();
         var cells=TargetCells();
         if(cells.Count==0){_vm.Log("请先选择要填充的单元格区域。","Warn");return;}
         if(!cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1))
@@ -133,14 +232,10 @@ public sealed partial class MainWindow
 
     private async void SetCellValue(object? sender,RoutedEventArgs e)=>await ShowSetValueDialogAsync();
 
-    // 工具栏“批量”下拉中的按钮在 Flyout 内，点击后先收起菜单再执行原动作
-    private void BatchSetValueClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();SetCellValue(sender,e);}
-    private void BatchSetNullClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();SetCellNull(sender,e);}
-    private void BatchFillDownClick(object? sender,RoutedEventArgs e){BatchEditButton.Flyout?.Hide();FillDown(sender,e);}
-
     private async Task ShowSetValueDialogAsync()
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
+        _vm.CancelPageLoad();
         var cells=TargetCells();
         if(cells.Count==0){_vm.Log("请先选择要修改的单元格。","Warn");return;}
         var selectedColumns=cells.Select(c=>c.Column).Distinct().OrderBy(c=>c).ToArray();
@@ -197,7 +292,7 @@ public sealed partial class MainWindow
                 if(edits.Count==0){DialogUi.Error(status,"请至少填写一列的输入框。");return;}
                 var result=session.SetValues(edits);
                 window.Close();
-                _vm.Log($"设置值完成：修改 {result.Applied} 个单元格"+(result.SkippedReadOnly+skippedReadOnly>0?$"，跳过 {result.SkippedReadOnly+skippedReadOnly} 个只读单元格":"")+"；改动已暂存，点击“提交变更”后写入数据库。","Info");
+                _vm.Log($"设置值完成：修改 {result.Applied} 个单元格"+(result.SkippedReadOnly+skippedReadOnly>0?$"，跳过 {result.SkippedReadOnly+skippedReadOnly} 个只读单元格":"")+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。","Info");
                 UpdateEditControls();
                 UpdateSelectionUi();
             }catch(Exception ex){DialogUi.Error(status,ex.Message);}
@@ -266,6 +361,7 @@ public sealed partial class MainWindow
     private async Task PasteSelectionAsync()
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session || Clipboard is not {} clipboard)return;
+        _vm.CancelPageLoad();
         string? text;
         try{text=await clipboard.GetTextAsync();}catch(Exception ex){_vm.Log("读取剪贴板失败："+ex.Message,"Warn");return;}
         if(string.IsNullOrEmpty(text)){_vm.Log("剪贴板为空，没有可粘贴的数据。","Warn");return;}
@@ -310,7 +406,7 @@ public sealed partial class MainWindow
             if(result.SkippedReadOnly>0)parts.Add($"跳过 {result.SkippedReadOnly} 个只读单元格");
             if(ignoredRows>0)parts.Add($"{ignoredRows} 行超出当前页未粘贴");
             if(ignoredColumns>0)parts.Add($"{ignoredColumns} 列超出表格未粘贴");
-            _vm.Log(string.Join("，",parts)+"；改动已暂存，点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||ignoredRows>0||ignoredColumns>0?"Warn":"Info");
+            _vm.Log(string.Join("，",parts)+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||ignoredRows>0||ignoredColumns>0?"Warn":"Info");
             UpdateEditControls();
             UpdateSelectionUi();
         }catch(Exception ex){_vm.Log("粘贴失败，未修改任何单元格："+ex.Message,"Warn");}
@@ -333,6 +429,7 @@ public sealed partial class MainWindow
         SetCellValueMenu.IsEnabled=editable && hasEditableCell;
         NullCellMenu.IsEnabled=editable && hasEditableCell;
         FillDownMenu.IsEnabled=editable && hasEditableCell && cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1);
+        DeleteRowMenu.IsEnabled=editable && rows.Length>0 && rows.Any(row=>row.Row.RowState!=DataRowState.Deleted);
         SelectColumnMenu.IsEnabled=!_vm.Busy && hasActive && _resultRows is {Count:>0};
         CopyCellMenu.IsEnabled=!_vm.Busy && hasActive;
         CopySelectionMenu.IsEnabled=!_vm.Busy && hasCells;
@@ -359,13 +456,8 @@ public sealed partial class MainWindow
         var session=_vm.Tab?.Edits;
         bool writable=session is {CommitUncertain:false} && !_vm.Busy
             && (_vm.Tab?.Connection is not {} connection || !_vm.IsClosed(connection));
-        bool canEdit=writable && !Results.IsReadOnly;
-        bool hasCells=HasTargetCells();
         AddRowButton.IsEnabled=writable;
         DeleteRowButton.IsEnabled=writable && (HasTargetCells() || Results.SelectedItem is not null);
-        NullCellButton.IsEnabled=canEdit && hasCells;
-        SetCellValueButton.IsEnabled=canEdit && hasCells;
-        FillDownButton.IsEnabled=canEdit && hasCells;
         CommitEditsButton.IsEnabled=writable;
         CommitEditsButton.Classes.Set("primary",session is {PendingCount:>0});
         RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
@@ -402,6 +494,7 @@ public sealed partial class MainWindow
         if(TryGetActiveCell(out _,out var column))
         {
             if(!session.CanEditColumn(column.ColumnIndex) && session.ColumnReadOnlyReason(column.ColumnIndex) is {} reason)parts.Add($"当前列只读：{reason}");
+            else if(_cellSelectionMode && _cellSelection.Count>1)parts.Add("键入将填充选区");
             else parts.Add("双击或键入编辑");
         }
         else parts.Add("双击单元格编辑");

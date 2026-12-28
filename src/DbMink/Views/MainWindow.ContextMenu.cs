@@ -111,6 +111,8 @@ public sealed partial class MainWindow
             AddTask("刷新",()=>{_vm.RefreshSavedQueryNodes();return Task.CompletedTask;},idle);
         }else if(node.IsQueryHint){
             AddTask("新建查询",()=>NewSavedQueryAsync(node),idle&&open);
+        }else if(node.IsColumnCategory){
+            AddTask("重新加载字段",async()=>{try{await _vm.ReloadColumnCategoryAsync(node);}catch(Exception ex){_vm.Log("重新加载字段失败："+ex.Message,"Warn");}},idle&&open);
         }else if(node.IsLazyCategory){
             if(node.ParentStable is not null){
                 AddDirect("搜索子表…",SearchSubtables,idle&&open);

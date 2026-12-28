@@ -65,7 +65,9 @@ public sealed class SshDbProvider : IDbProvider,IEditableDbProvider,IPagedObject
     public async Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(string database,CancellationToken ct)
     {
         var inner=await Open(ct);
-        return inner is IPagedObjectProvider paged?await paged.ObjectsLiteAsync(database,ct):await inner.ObjectsAsync(database,ct);
+        if(inner is IPagedObjectProvider paged)return await paged.ObjectsLiteAsync(database,ct);
+        if(inner is ILiteObjectProvider lite)return await lite.ObjectsLiteAsync(database,ct);
+        return await inner.ObjectsAsync(database,ct);
     }
     public async Task<IReadOnlyList<ColumnInfo>> ColumnsAsync(DbObject table,CancellationToken ct)=>await(await Open(ct)).ColumnsAsync(table,ct);
     public async Task<IReadOnlyList<IndexInfo>> IndexesAsync(DbObject table,CancellationToken ct)=>await(await Open(ct)).IndexesAsync(table,ct);

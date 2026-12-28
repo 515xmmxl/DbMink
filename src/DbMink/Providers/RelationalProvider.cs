@@ -7,7 +7,7 @@ using Microsoft.Data.SqlClient;
 using DbMink.Services;
 
 namespace DbMink.Providers;
-public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbProvider, IEditableDbProvider, ISchemaProvider
+public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbProvider, IEditableDbProvider, ISchemaProvider, ILiteObjectProvider
 {
     private DbConnection? _connection;
     public static void ClearPool(ConnectionProfile profile)
@@ -184,6 +184,17 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
             DatabaseKind.PostgreSQL => "SELECT table_schema,table_name,CASE WHEN table_type='VIEW' THEN '视图' ELSE '表' END,'' FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') UNION ALL SELECT n.nspname,p.proname,CASE WHEN p.prokind='p' THEN '存储过程' ELSE '函数' END,pg_get_function_identity_arguments(p.oid) FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prokind IN ('f','p') UNION ALL SELECT sequence_schema,sequence_name,'序列','' FROM information_schema.sequences ORDER BY 1,2",
             _ => "SELECT s.name,o.name,CASE o.type WHEN 'U' THEN N'表' WHEN 'V' THEN N'视图' WHEN 'P' THEN N'存储过程' ELSE N'函数' END FROM sys.objects o JOIN sys.schemas s ON o.schema_id=s.schema_id WHERE o.type IN ('U','V','P','FN','TF','IF') AND o.is_ms_shipped=0 ORDER BY s.name,o.name" };
         return (await Metadata(sql, ct, ("@db", database))).Rows.Select(r => new DbObject(database, Text(r[0]), Text(r[1]), Text(r[2]),r.Length>3?Text(r[3]):"")).ToArray();
+    }
+    // 表列表只关心表/视图，跳过存储过程、函数与触发器，避免在大库上读取冗余元数据
+    public async Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(string database, CancellationToken ct)
+    {
+        var conn = await OpenAsync(ct);
+        if (profile.Kind == DatabaseKind.SqlServer) await conn.ChangeDatabaseAsync(database, ct);
+        var sql = profile.Kind switch {
+            DatabaseKind.MySQL => "SELECT '',TABLE_NAME,CASE WHEN TABLE_TYPE='VIEW' THEN '视图' ELSE '表' END FROM information_schema.TABLES WHERE TABLE_SCHEMA=@db ORDER BY 2",
+            DatabaseKind.PostgreSQL => "SELECT table_schema,table_name,CASE WHEN table_type='VIEW' THEN '视图' ELSE '表' END FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2",
+            _ => "SELECT s.name,o.name,CASE o.type WHEN 'U' THEN N'表' WHEN 'V' THEN N'视图' END FROM sys.objects o JOIN sys.schemas s ON o.schema_id=s.schema_id WHERE o.type IN ('U','V') AND o.is_ms_shipped=0 ORDER BY s.name,o.name" };
+        return (await Metadata(sql, ct, ("@db", database))).Rows.Select(r => new DbObject(database, Text(r[0]), Text(r[1]), Text(r[2]))).ToArray();
     }
     public async Task<IReadOnlyList<ColumnInfo>> ColumnsAsync(DbObject table, CancellationToken ct)
     {

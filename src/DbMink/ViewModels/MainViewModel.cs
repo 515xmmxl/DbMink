@@ -37,11 +37,11 @@ public sealed partial class MainViewModel : Observable
     public async Task ConnectAsync()
     {
         if(Connection?.Kind==DatabaseKind.Redis){await ConnectRedisAsync(Connection);return;}
-        await Guard(async ct=>{var profile=Connection??throw new InvalidOperationException("请选择连接。");await using var provider=_createProvider(profile);await provider.TestAsync(ct);Connected(profile,true);Log("连接成功 · "+profile.Name);});
+        await Guard(async ct=>{var profile=Connection??throw new InvalidOperationException("请选择连接。");var watch=Stopwatch.StartNew();await using var provider=_createProvider(profile);await provider.TestAsync(ct);Connected(profile,true);Log($"连接成功 · {profile.Name} · {watch.ElapsedMilliseconds} ms");});
     }
     public async Task HeartbeatAsync()
     {
-        if(Busy||Connection is not {} profile||!_connected.Contains(profile.Id))return;
+        if(Busy||PageLoading||Connection is not {} profile||!_connected.Contains(profile.Id))return;
         if(profile.Kind==DatabaseKind.Redis){await RedisHeartbeatAsync(profile);return;}
         await Guard(async ct=>{try{using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(Math.Min(15,profile.Timeout)));await using var provider=_createProvider(profile);await provider.TestAsync(timeout.Token);}catch{_connected.Remove(profile.Id);_disconnected.Add(profile.Id);Changed(nameof(ConnectionStatus));UpdateConnectionNodes(profile,true);throw;}});
     }
@@ -52,6 +52,10 @@ public sealed partial class MainViewModel : Observable
     public string Status { get=>_status; set=>Set(ref _status,value); }
     private bool _busy;
     public bool Busy { get=>_busy; private set=>Set(ref _busy,value); }
+    // 表数据刷新/翻页使用独立的加载状态，避免短暂禁用标签栏、筛选栏和结果区造成灰闪
+    private bool _pageLoading;
+    public bool PageLoading { get=>_pageLoading; private set=>Set(ref _pageLoading,value); }
+    private CancellationTokenSource? _pageOperation;
     private CancellationTokenSource? _operation;
     public event Action<QueryResult?>? ResultChanged;
     public int? LastScriptErrorLine { get; private set; }
@@ -71,13 +75,27 @@ public sealed partial class MainViewModel : Observable
     public async Task Guard(Func<CancellationToken,Task> action)
     {
         if (Busy) { Log("已有任务运行，请等待或终止当前任务。"); return; }
+        // 用户发起新的全局操作时，放弃仍在进行的表数据刷新
+        CancelPageLoad();
         Busy = true; using var source = new CancellationTokenSource(); _operation = source;
         try { await action(source.Token); }
         catch (OperationCanceledException) { Log("操作已取消。","Warn"); }
         catch (Exception ex) { Log($"操作失败：{ex.Message}","Error"); }
-        finally { if(Settings.PersistLogs)try{await Store.SaveLogsAsync(Logs.ToArray());}catch(Exception ex){Log("日志保存失败："+ex.Message,"Warn");}_operation = null; Busy = false; }
+        finally { await PersistLogsAsync(); _operation = null; Busy = false; }
     }
-    public void Cancel() => _operation?.Cancel();
+    private async Task PersistLogsAsync()
+    {
+        if(!Settings.PersistLogs)return;
+        try{await Store.SaveLogsAsync(Logs.ToArray());}catch(Exception ex){Log("日志保存失败："+ex.Message,"Warn");}
+    }
+    public void Cancel(){_operation?.Cancel();CancelPageLoad();}
+    public void CancelPageLoad()
+    {
+        var operation=_pageOperation;
+        _pageOperation=null;
+        PageLoading=false;
+        operation?.Cancel();
+    }
     public bool HasNoConnections=>Connections.Count==0&&Nodes.Count==0;
     private static int ConnectionKindPriority(DatabaseKind kind)=>kind switch
     {
@@ -112,15 +130,23 @@ public sealed partial class MainViewModel : Observable
         node.Children.Clear(); node.Children.Add(new ObjectNode { Label="正在加载…",Profile=node.Profile,Kind=ObjectNodeKind.Hint,Loaded=true });
         try {
             var profile = CloneForDatabase(node.Profile,node.Database);
+            var watch=Stopwatch.StartNew();
+            string detail;
             await using var provider = _createProvider(profile);
             if(node.Object is {} table){
-                var columns=await provider.ColumnsAsync(table,ct);node.Children.Clear();
-                foreach(var column in columns)node.Children.Add(new(){Label=$"{(column.IsTag?"标签":column.PrimaryKey?"主键":"字段")}  {column.Name} : {column.Type}",Profile=node.Profile,Database=node.Database,Kind=ObjectNodeKind.Column,Loaded=true});
+                // 表/视图下只放一个“字段”子层级，展开该层级时才读取列，避免打开表时铺满对象树
+                node.Children.Clear();
+                var fields=new ObjectNode{Label="字段",BaseLabel="字段",Profile=node.Profile,Database=node.Database,Kind=ObjectNodeKind.Category,IsColumnCategory=true,ColumnTable=table};
+                fields.Children.Add(CreateLoadPlaceholder(node.Profile));
+                node.Children.Add(fields);
+                detail="字段目录";
             } else if(node.Database is null) {
                 var databases = await provider.DatabasesAsync(ct); node.Children.Clear();
                 foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(CreateLoadPlaceholder(node.Profile)); node.Children.Add(child); }
+                detail=$"{databases.Count} 个数据库";
             } else if(provider is IPagedObjectProvider paged && node.Profile.Kind==DatabaseKind.TDengine) {
                 await BuildObjectSkeletonAsync(node,paged,ct);
+                detail="对象骨架";
             } else {
                 var objects = await provider.ObjectsAsync(node.Database,ct); node.Children.Clear();
                 foreach(var schema in objects.GroupBy(o=>o.Parent.Length>0?o.Kind+" / "+o.Parent:string.IsNullOrWhiteSpace(o.Schema) ? o.Kind : o.Schema + " / " + o.Kind)) {
@@ -134,8 +160,9 @@ public sealed partial class MainViewModel : Observable
                     node.Children.Add(category);
                 }
                 node.Children.Add(CreateSavedQueryFolderNode(node));
+                detail=$"{objects.Count} 个对象";
             }
-            node.Loaded=true;if(node.IsDatabase){node.IsOpen=true;node.IsExpanded=true;}Connected(node.Profile); Log($"已加载 {node.Label}");
+            node.Loaded=true;if(node.IsDatabase){node.IsOpen=true;node.IsExpanded=true;}Connected(node.Profile); Log($"已加载 {node.Label} · {detail} · {watch.ElapsedMilliseconds} ms");
         } catch { node.Children.Clear(); throw; }
         });
     }
@@ -223,7 +250,30 @@ public sealed partial class MainViewModel : Observable
         conditions:filter==Tab?.Filter?Tab.AppliedFilter:null);
     public Task ApplyTableFilterAsync(TableFilter filter)=>LoadTablePageAsync(Tab,"",0,Tab?.PageSize??100,Tab?.Sort,conditions:filter);
     public Task SortTableAsync(BrowseSort? sort)=>LoadTablePageAsync(Tab,Tab?.Filter??"",0,Tab?.PageSize??100,sort,conditions:Tab?.AppliedFilter);
-    private Task LoadTablePageAsync(QueryTab? tab,string filter,int page,int size,BrowseSort? sort,bool opening=false,TableFilter? conditions=null)=>Guard(async ct=>
+    private async Task LoadTablePageAsync(QueryTab? tab,string filter,int page,int size,BrowseSort? sort,bool opening=false,TableFilter? conditions=null)
+    {
+        if(Busy){Log("已有任务运行，请等待或终止当前任务。");return;}
+        CancelPageLoad();
+        using var operation=new CancellationTokenSource();
+        _pageOperation=operation;
+        PageLoading=true;
+        try
+        {
+            await LoadTablePageCoreAsync(tab,filter,page,size,sort,opening,conditions,operation.Token);
+        }
+        catch(OperationCanceledException)
+        {
+            // 被新的刷新或用户操作取代时不再提示；主动取消仍记录日志
+            if(!operation.IsCancellationRequested)Log("表数据加载已取消。","Warn");
+        }
+        catch(Exception ex){Log("操作失败："+ex.Message,"Error");}
+        finally
+        {
+            bool current=ReferenceEquals(_pageOperation,operation);
+            if(current){_pageOperation=null;PageLoading=false;await PersistLogsAsync();}
+        }
+    }
+    private async Task LoadTablePageCoreAsync(QueryTab? tab,string filter,int page,int size,BrowseSort? sort,bool opening,TableFilter? conditions,CancellationToken ct)
     {
         if(tab?.Table is not {} table || tab.Connection is not {} profile)throw new InvalidOperationException("请先打开表。");
         EnsureNoPendingEdits(tab);
@@ -241,6 +291,7 @@ public sealed partial class MainViewModel : Observable
         ct.ThrowIfCancellationRequested();
         // Keep the visible page and its edit session intact until the request succeeds.
         if(!opening){
+            if(!Tabs.Contains(tab))return;
             EnsureNoPendingEdits(tab);
             if(tab.IsDirty)throw new InvalidOperationException("SQL 已修改，已保留原页面。");
         }
@@ -258,7 +309,7 @@ public sealed partial class MainViewModel : Observable
         else if(ReferenceEquals(Tab,tab))ResultChanged?.Invoke(tab.Result);
         Log($"已读取 {table} · 第 {page+1} 页 · {result.Rows.Count} 行 · {watch.ElapsedMilliseconds} ms");
         await RecordQueryAsync(profile,displaySql,watch.ElapsedMilliseconds,result.Rows.Count);
-    });
+    }
     private async Task SetPageResultAsync(IDbProvider provider,QueryTab tab,QueryResult result,CancellationToken ct)
     {
         tab.HasNextPage=result.Truncated;

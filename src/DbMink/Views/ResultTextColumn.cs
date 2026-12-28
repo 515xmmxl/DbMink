@@ -1,7 +1,9 @@
 using System.Data;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
+using Avalonia.Layout;
 using Avalonia.Media;
 using DbMink.Services;
 
@@ -37,6 +39,19 @@ internal sealed class ResultTextColumn : DataGridTextColumn
         if(row.RowState==DataRowState.Added)return "added";
         if(row.RowState==DataRowState.Modified && !Equals(row[ColumnIndex,DataRowVersion.Original],row[ColumnIndex]))return "changed";
         return row.IsNull(ColumnIndex)?"empty":"";
+    }
+    protected override Control GenerateEditingElementDirect(DataGridCell cell,object dataItem)
+    {
+        var textBox=(TextBox)base.GenerateEditingElementDirect(cell,dataItem);
+        // 去掉 Fluent TextBox 自带的最小高度、圆角和边框，让编辑框铺满整个单元格
+        textBox.MinHeight=0;
+        textBox.Padding=new Thickness(18,0);
+        textBox.Margin=new Thickness(0);
+        textBox.BorderThickness=new Thickness(0);
+        textBox.CornerRadius=new CornerRadius(0);
+        textBox.Background=Brushes.Transparent;
+        textBox.VerticalContentAlignment=VerticalAlignment.Center;
+        return textBox;
     }
     protected override Control GenerateElement(DataGridCell cell,object dataItem)
     {

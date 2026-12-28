@@ -67,6 +67,11 @@
    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
    <Setter Property="BorderThickness" Value="1"/>
   </Style>
+  <Style Selector="#Results DataGridCell:edited">
+   <Setter Property="Background" Value="{DynamicResource AccentSoftBackground}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+  </Style>
   <Style Selector="Border.titleBar">
    <Setter Property="Background" Value="{DynamicResource PanelBackground}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceBorder}"/>
@@ -173,7 +178,6 @@
   <Style Selector="#ConnectionBar.toolbarCompact Button.toolbar"><Setter Property="Padding" Value="4,2"/></Style>
   <Style Selector="#ConnectionBar.toolbarCompact Button#EditorFontButton"><Setter Property="IsVisible" Value="False"/></Style>
   <Style Selector="#EditorWorkspaceGrid Button.toolIcon:disabled Path"><Setter Property="Opacity" Value="0.4"/></Style>
-  <Style Selector="#ConnectionBar Button#BatchEditButton"><Setter Property="Padding" Value="0"/><Setter Property="MinHeight" Value="26"/></Style>
   <Style Selector="#ConnectionBar Button#RefreshPageButton Path"><Setter Property="Stroke" Value="{DynamicResource ActionGreen}"/></Style>
   <Style Selector="#ConnectionBar Button#RefreshPageButton:disabled Path"><Setter Property="Stroke" Value="{DynamicResource IconMutedBrush}"/></Style>
   <Style Selector="#ConnectionBar Button#CommitEditsButton:not(.primary) Path"><Setter Property="Stroke" Value="{DynamicResource MutedText}"/></Style>
@@ -695,21 +699,6 @@
          <Button x:Name="DeleteRowButton" Classes="icon toolIcon" Click="DeleteDataRow" ToolTip.Tip="删除选中行">
           <Path Data="M4 7H20M9 7V4H15V7M6.5 7L7.5 20H16.5L17.5 7" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
          </Button>
-         <Button x:Name="BatchEditButton" Classes="toolbar" Width="34" ToolTip.Tip="批量修改选中单元格（设置值 / 设为 NULL / 向下填充）">
-          <Button.Flyout>
-           <Flyout Placement="BottomEdgeAlignedLeft">
-            <StackPanel Width="156" Spacing="2" Margin="2">
-             <Button x:Name="SetCellValueButton" Classes="toolbar" Content="设置值为…" Click="BatchSetValueClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-             <Button x:Name="NullCellButton" Classes="toolbar" Content="设为 NULL" Click="BatchSetNullClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-             <Button x:Name="FillDownButton" Classes="toolbar" Content="向下填充" Click="BatchFillDownClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-            </StackPanel>
-           </Flyout>
-          </Button.Flyout>
-          <StackPanel Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-           <Path Data="M12 20H21M16.5 3.5A2.12 2.12 0 0 1 19.5 6.5L7 19L3 20L4 16Z" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
-           <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource MutedText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
-          </StackPanel>
-         </Button>
          <Button x:Name="CommitEditsButton" Classes="icon toolIcon" Click="CommitDataEdits" ToolTip.Tip="提交变更">
           <Path Data="M5 12.5L10 17.5L19 7.5" Fill="Transparent" Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round"/>
          </Button>
@@ -821,6 +810,7 @@
          <MenuItem x:Name="SetCellValueMenu" Header="设置值为…" Click="SetCellValue"/>
          <MenuItem x:Name="NullCellMenu" Header="设为 NULL" Click="SetCellNull"/>
          <MenuItem x:Name="FillDownMenu" Header="向下填充" Click="FillDown"/>
+         <MenuItem x:Name="DeleteRowMenu" Header="删除选中行" Click="DeleteDataRow"/>
          <MenuItem x:Name="SelectColumnMenu" Header="选择整列（当前页）" Click="SelectCurrentColumn"/>
          <Separator/>
          <MenuItem x:Name="CopyMenu" Header="复制">
