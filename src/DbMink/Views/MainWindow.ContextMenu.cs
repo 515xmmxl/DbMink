@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using DbMink.Models;
+using DbMink.Providers;
 
 namespace DbMink.Views;
 public sealed partial class MainWindow
@@ -72,9 +73,14 @@ public sealed partial class MainWindow
             AddTask("删除连接",async()=>{_vm.Connection=node.Profile;DeleteConnection(this,new RoutedEventArgs());await Task.CompletedTask;},idle);
             Add("复制连接",CopyConnection,idle,true);
             Separator();
-            Add("新建数据库",CreateDatabase,idle&&open,true);
+            if(node.Profile.Kind!=DatabaseKind.SQLite)Add("新建数据库",CreateDatabase,idle&&open,true);
             Add("新建查询",(_,_)=>_vm.NewQuery(profile:MenuProfile(node)),idle&&open);
             AddTask("命令列界面",()=>OpenCommandLineAsync(MenuProfile(node)),idle&&open);
+            if(node.Profile.Kind==DatabaseKind.SQLite)
+            {
+                AddTask("附加数据库…",()=>AttachSqliteDatabasesAsync(node),idle);
+                AddTask("备份数据库…",()=>BackupSqliteDatabaseAsync(node),idle&&open);
+            }
             AddTask("运行 SQL 文件",()=>RunSqlFileAsync(node),idle&&open&&databaseReady);
             Separator();
             items.Add(BuildReloadMenu(node,idle&&open));
@@ -86,9 +92,12 @@ public sealed partial class MainWindow
         }else if(node.IsDatabase){
             bool dbOpen=node.IsOpen;
             AddTask(dbOpen?"关闭数据库":"打开数据库",()=>dbOpen?CloseDatabaseAsync(node):OpenDatabaseNodeAsync(node),idle&&open);
-            AddTask("编辑数据库",()=>EditDatabaseAsync(node),idle&&open);
-            Add("新建数据库",CreateDatabase,idle&&open,true);
-            AddTask("删除数据库",()=>DropDatabaseAsync(node),idle&&open);
+            bool sqliteAttached=node.Profile.Kind==DatabaseKind.SQLite && SqliteProvider.AttachedAliases(node.Profile).Any(a=>a.Alias.Equals(node.Database,StringComparison.OrdinalIgnoreCase));
+            if(node.Profile.Kind!=DatabaseKind.SQLite){
+                AddTask("编辑数据库",()=>EditDatabaseAsync(node),idle&&open);
+                Add("新建数据库",CreateDatabase,idle&&open,true);
+                AddTask("删除数据库",()=>DropDatabaseAsync(node),idle&&open);
+            }else if(sqliteAttached)AddTask("卸载附加数据库",()=>DetachSqliteDatabaseAsync(node),idle);
             Add("新建查询",(_,_)=>_vm.NewQuery(profile:MenuProfile(node)),idle&&open);
             AddTask("命令列界面",()=>OpenCommandLineAsync(MenuProfile(node)),idle&&open);
             AddTask("运行 SQL 文件",()=>RunSqlFileAsync(node),idle&&open);
@@ -132,8 +141,9 @@ public sealed partial class MainWindow
             bool browsable=table||obj.Kind=="视图";
             Add(browsable?"打开数据":"打开对象",OpenNodeMenu,idle&&open);
             if(browsable){
-                if(table)AddTask("设计表",()=>DesignTableAsync(node),idle&&open);
+                if(table)AddTask("设计表",()=>DesignTableAsync(node),idle&&open&&!(node.Profile.Kind==DatabaseKind.SQLite&&!SqliteProvider.IsMainDatabase(node.Profile,obj.Database)));
                 Add("表结构",ViewStructure,idle&&open);
+                if(node.Profile.Kind==DatabaseKind.SQLite&&obj.Kind is "视图" or "触发器" or "索引")AddTask("编辑定义…",()=>EditSqliteDefinitionAsync(node),idle&&open);
                 Separator();
                 if(table)AddTask("新建表",()=>CreateTableForContextAsync(node),idle&&open);
                 AddTask(table?"删除表":"删除视图",()=>DropTableAsync(MenuProfile(node),obj),idle&&open);

@@ -76,6 +76,7 @@ public sealed class ObjectDesignerWindow : Window
             _grid.Columns.Add(TextColumn("默认表达式","Default",166));
         }else _grid.Columns.Add(Flag("标签","Tag",86));
         if(kind==DatabaseKind.MySQL)_grid.Columns.Add(TextColumn("注释","Comment",184));
+        if(kind==DatabaseKind.SQLite){_grid.Columns.Add(TextColumn("生成表达式","GenerationExpression",200));_grid.Columns.Add(Flag("存储","Stored",64));}
 
         var add=DialogUi.Secondary("＋ 新增字段",()=>Insert(false));
         var copy=DialogUi.Secondary("复制字段",()=>Insert(true));

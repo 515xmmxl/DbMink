@@ -254,6 +254,141 @@ public static class SqliteChecks
             check(txRolled && Convert.ToInt64(probe.Rows[0][0])==0,"sqlite: transactional DDL rolls back all statements on failure");
             // readonly file via chmod not reliable on Windows; skip
 
+            // ATTACH multi-file support
+            var extraPath=Path.Combine(dir,"extra.db");
+            SqliteProvider.CreateEmptyFile(extraPath);
+            await using(var extraRaw=DbProviderFactory.Create(Profile(extraPath)))
+            {
+                var extraDb=(SqliteProvider)extraRaw;
+                await extraDb.ExecuteScriptAsync("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES (1,'a'),(2,'b');",CancellationToken.None);
+            }
+            var attachProfile=Profile(path);attachProfile.AttachedFiles=[extraPath];
+            await using(var multiRaw=DbProviderFactory.Create(attachProfile))
+            {
+                var multiDb=(SqliteProvider)multiRaw;
+                await multiDb.TestAsync(CancellationToken.None);
+                var names=await multiDb.DatabasesAsync(CancellationToken.None);
+                check(names.Count==2 && names[0]==Path.GetFileName(path) && names[1]=="extra","sqlite attach: databases list main and attached alias");
+                var alias="extra";
+                var attachedObjects=await multiDb.ObjectsAsync(alias,CancellationToken.None);
+                check(attachedObjects.Any(o=>o.Name=="items"&&o.Kind=="表"),"sqlite attach: objects read from attached schema");
+                var items=new DbObject(alias,"","items","表");
+                var itemCols=await multiDb.ColumnsAsync(items,CancellationToken.None);
+                check(itemCols.Count==2 && itemCols[0].Name=="id" && itemCols[0].PrimaryKey,"sqlite attach: columns read from attached schema");
+                check(multiDb.Qualified(items)=="\"extra\".\"items\"" && multiDb.Qualified(users)=="\"users\"","sqlite attach: qualification prefixes attached schema only");
+                var itemCount=await multiDb.QueryAsync($"SELECT COUNT(*) FROM {multiDb.Qualified(items)}",1,CancellationToken.None);
+                check(Convert.ToInt64(itemCount.Rows[0][0])==2,"sqlite attach: query attached table with qualified name");
+                var itemsBrowse=multiDb.BuildBrowse(items,itemCols,"",0,10);
+                var itemsResult=await multiDb.QueryAsync(itemsBrowse.Sql,10,CancellationToken.None);
+                var itemSession=new TableEditSession(itemsResult,itemCols,DatabaseKind.SQLite);
+                itemSession.Data.Rows[0][1]="changed";
+                check(await ((IEditableDbProvider)multiDb).ApplyChangesAsync(items,itemSession.GetChanges(),CancellationToken.None)==1
+                    && (await multiDb.QueryAsync($"SELECT name FROM {multiDb.Qualified(items)} WHERE id=1",1,CancellationToken.None)).Rows[0][0] is "changed","sqlite attach: edit table in attached database");
+                var itemsInfo=await multiDb.TableInfoAsync(items,CancellationToken.None);
+                check(itemsInfo.Entries.Any(e=>e.Label=="行数"&&e.Value=="2"),"sqlite attach: table info works for attached table");
+                var itemsDef=await multiDb.DefinitionAsync(items,CancellationToken.None);
+                check(itemsDef.Contains("CREATE TABLE items"),"sqlite attach: definition read from attached schema");
+                _ = await multiDb.IndexesAsync(items,CancellationToken.None);
+            }
+            var roAttachProfile=Profile(path,true);roAttachProfile.AttachedFiles=[extraPath];
+            await using(var roMultiRaw=DbProviderFactory.Create(roAttachProfile))
+            {
+                var roMulti=roMultiRaw;
+                await roMulti.TestAsync(CancellationToken.None);
+                var roCount=await roMulti.QueryAsync("SELECT COUNT(*) FROM \"extra\".\"items\"",1,CancellationToken.None);
+                check(Convert.ToInt64(roCount.Rows[0][0])==2,"sqlite attach: readonly connection can read attached database");
+            }
+            var missingAttach=Profile(path);missingAttach.AttachedFiles=[Path.Combine(dir,"missing-attached.db")];
+            bool missingAttachRejected=false;try{await using var m=DbProviderFactory.Create(missingAttach);await m.TestAsync(CancellationToken.None);}catch(InvalidOperationException ex){missingAttachRejected=ex.Message.Contains("不存在");}
+            check(missingAttachRejected,"sqlite attach: missing attached file reports friendly error");
+            var aliasTest=SqliteProvider.AttachedAliases(new(){Kind=DatabaseKind.SQLite,FilePath=path,AttachedFiles=[Path.Combine(dir,"my data.db"),Path.Combine(dir,"my data.sqlite"),path]});
+            check(aliasTest.Count==2 && aliasTest[0].Alias=="my_data" && aliasTest[1].Alias=="my_data_2","sqlite attach: aliases sanitize and deduplicate file names");
+
+            // Maintenance, integrity check and VACUUM INTO backup
+            check(DatabaseDdl.Maintenance(db,DatabaseKind.SQLite,users,"integrity")=="PRAGMA integrity_check;", "sqlite maintenance: integrity check SQL");
+            check(DatabaseDdl.Maintenance(db,DatabaseKind.SQLite,users,"quick_check")=="PRAGMA quick_check;", "sqlite maintenance: quick check SQL");
+            check(DatabaseDdl.Maintenance(db,DatabaseKind.SQLite,users,"reindex")!.Contains("REINDEX"), "sqlite maintenance: reindex SQL");
+            var integrity=await db.QueryAsync(DatabaseDdl.Maintenance(db,DatabaseKind.SQLite,users,"integrity")!,10,CancellationToken.None);
+            check(integrity.Rows.Count==1 && Convert.ToString(integrity.Rows[0][0])=="ok","sqlite maintenance: integrity check reports ok");
+            var backupPath=Path.Combine(dir,"backup.db");
+            await ((SqliteProvider)db).BackupToAsync(backupPath,CancellationToken.None);
+            check(File.Exists(backupPath),"sqlite backup: VACUUM INTO creates file");
+            await using(var backupDb=DbProviderFactory.Create(Profile(backupPath)))
+            {
+                await backupDb.TestAsync(CancellationToken.None);
+                check(Convert.ToInt64((await backupDb.QueryAsync("SELECT COUNT(*) FROM users",1,CancellationToken.None)).Rows[0][0])==2,"sqlite backup: backup contains committed data");
+            }
+            bool backupSame=false;try{await ((SqliteProvider)db).BackupToAsync(path,CancellationToken.None);}catch(InvalidOperationException){backupSame=true;}
+            check(backupSame,"sqlite backup: refuses to overwrite main database file");
+            bool backupExists=false;try{await ((SqliteProvider)db).BackupToAsync(backupPath,CancellationToken.None);}catch(InvalidOperationException ex){backupExists=ex.Message.Contains("已存在");}
+            check(backupExists,"sqlite backup: refuses existing destination file");
+
+            // SQLite trigger-aware script splitting and definition editing
+            const string triggerScript="CREATE TABLE trig_src (id INTEGER PRIMARY KEY, n INTEGER DEFAULT 0, m INTEGER DEFAULT 0);\nCREATE TRIGGER trg_bump AFTER INSERT ON trig_src BEGIN\n  UPDATE trig_src SET n = CASE WHEN NEW.n > 0 THEN 1 ELSE 0 END;\n  UPDATE trig_src SET m = 2;\nEND;\nINSERT INTO trig_src(id,n) VALUES (1,5);";
+            var triggerBatches=new List<ScriptBatch>();
+            await foreach(var batch in SqlScript.ReadAsync(new StringReader(triggerScript),DatabaseKind.SQLite,CancellationToken.None))triggerBatches.Add(batch);
+            check(triggerBatches.Count==3 && triggerBatches[1].Sql.Contains("UPDATE trig_src SET m = 2") && triggerBatches[1].Sql.Contains("END"),"sqlite trigger: script parser keeps trigger body intact");
+            var triggerOutcomes=await ScriptRunner.RunAsync(db,new StringReader(triggerScript),DatabaseKind.SQLite,false,10,null,CancellationToken.None);
+            check(triggerOutcomes.All(o=>o.Error is null),"sqlite trigger: editor script runner creates trigger without error");
+            var trigRow=await db.QueryAsync("SELECT n,m FROM trig_src WHERE id=1",1,CancellationToken.None);
+            check(Convert.ToInt64(trigRow.Rows[0][0])==1 && Convert.ToInt64(trigRow.Rows[0][1])==2,"sqlite trigger: trigger created from editor script fires");
+            var trigObj=new DbObject(dbs[0],"","trg_bump","触发器");
+            var trigDef=await db.DefinitionAsync(trigObj,CancellationToken.None);
+            var newTrigDef=trigDef.Replace("SET m = 2","SET m = 3");
+            var trigEdit=DatabaseDdl.EditSqliteDefinition(db,trigObj,newTrigDef);
+            check(trigEdit.StartsWith("BEGIN TRANSACTION;") && trigEdit.Contains("DROP TRIGGER IF EXISTS \"trg_bump\";") && trigEdit.Contains("CREATE TRIGGER"),"sqlite definition: trigger edit script drops and recreates in transaction");
+            await ((SqliteProvider)db).ExecuteScriptAsync(trigEdit,CancellationToken.None);
+            await sp.ExecuteScriptAsync("INSERT INTO trig_src(id,n) VALUES (2,5);",CancellationToken.None);
+            check((await db.QueryAsync("SELECT m FROM trig_src WHERE id=2",1,CancellationToken.None)).Rows[0][0] is 3L,"sqlite definition: edited trigger replaced and fires");
+            await sp.ExecuteScriptAsync("CREATE VIEW v_edit AS SELECT id FROM trig_src;",CancellationToken.None);
+            var viewObj=new DbObject(dbs[0],"","v_edit","视图");
+            var viewEdit=DatabaseDdl.EditSqliteDefinition(db,viewObj,"CREATE VIEW v_edit AS SELECT id, n FROM trig_src;");
+            await ((SqliteProvider)db).ExecuteScriptAsync(viewEdit,CancellationToken.None);
+            check((await db.ColumnsAsync(viewObj,CancellationToken.None)).Select(c=>c.Name).SequenceEqual(["id","n"]),"sqlite definition: edited view definition applied");
+            var indexObj=new DbObject(dbs[0],"","idx_posts_user","索引");
+            var indexEdit=DatabaseDdl.EditSqliteDefinition(db,indexObj,"CREATE INDEX idx_posts_user ON posts(user_id, title);");
+            check(indexEdit.Contains("DROP INDEX IF EXISTS \"idx_posts_user\";"),"sqlite definition: index edit script drops existing index");
+            await ((SqliteProvider)db).ExecuteScriptAsync(indexEdit,CancellationToken.None);
+            check((await db.IndexesAsync(posts,CancellationToken.None)).Any(i=>i.Name=="idx_posts_user"&&i.Columns=="title"),"sqlite definition: edited index recreated with new columns");
+            bool badDef=false;try{DatabaseDdl.EditSqliteDefinition(db,viewObj,"DROP VIEW v_edit;");}catch(ArgumentException){badDef=true;}
+            check(badDef,"sqlite definition: mismatched CREATE statement rejected");
+
+            // Generated columns in metadata and table designer
+            await sp.ExecuteScriptAsync("""
+                CREATE TABLE gen_t (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  first TEXT NOT NULL,
+                  last TEXT,
+                  full TEXT GENERATED ALWAYS AS (first || ' ' || last) STORED,
+                  upper TEXT GENERATED ALWAYS AS (upper(first)) VIRTUAL
+                );
+                INSERT INTO gen_t(first,last) VALUES ('a','b'),('c','d');
+                """,CancellationToken.None);
+            var genTable=new DbObject(dbs[0],"","gen_t","表");
+            var genCols=await db.ColumnsAsync(genTable,CancellationToken.None);
+            var fullCol=genCols.First(c=>c.Name=="full");var upperCol=genCols.First(c=>c.Name=="upper");
+            check(fullCol.IsGenerated && fullCol.Stored && fullCol.GenerationExpression.Contains("first || ' ' || last"),"sqlite generated: stored column expression parsed");
+            check(upperCol.IsGenerated && !upperCol.Stored && upperCol.GenerationExpression.ToLowerInvariant().Contains("upper(first)"),"sqlite generated: virtual column expression parsed");
+            var genFields=genCols.Select(FieldDefinition.FromColumn).ToList();
+            genFields.First(f=>f.Name=="full").GenerationExpression="first || ':' || last";
+            genFields.Add(new(){Name="tag",Type="TEXT",Nullable=true});
+            var genSql=await TableDesign.BuildAsync(db,DatabaseKind.SQLite,genTable,genFields,genCols,CancellationToken.None);
+            check(genSql.Contains("GENERATED ALWAYS AS (first || ':' || last) STORED"),"sqlite generated: designer rebuild emits updated generated expression");
+            check(genSql.Contains("INSERT INTO \"__dbmink_new_gen_t\" (\"id\", \"first\", \"last\") SELECT \"id\", \"first\", \"last\" FROM \"gen_t\";"),"sqlite generated: data copy excludes generated columns");
+            await ((SqliteProvider)db).ExecuteScriptAsync(genSql,CancellationToken.None);
+            var genRows=await db.QueryAsync("SELECT full, upper FROM gen_t ORDER BY id",10,CancellationToken.None);
+            check(genRows.Rows.Count==2 && Convert.ToString(genRows.Rows[0][0])=="a:b" && Convert.ToString(genRows.Rows[0][1])=="A","sqlite generated: rebuilt table recomputes generated values");
+            check((await db.ColumnsAsync(genTable,CancellationToken.None)).Any(c=>c.Name=="tag") && (await db.ColumnsAsync(genTable,CancellationToken.None)).Any(c=>c.Name=="full"&&c.Stored&&c.GenerationExpression=="first || ':' || last"),"sqlite generated: rebuilt schema keeps generated column definition");
+            var newGenTable=new DbObject(dbs[0],"","gen_new","表");
+            var newGenFields=new List<FieldDefinition>{new(){Name="id",Type="INTEGER",PrimaryKey=true,Nullable=false,Identity=true},new(){Name="a",Type="TEXT",Nullable=false},new(){Name="b",Type="TEXT",Nullable=false},new(){Name="s",Type="TEXT",Nullable=false,GenerationExpression="a || b",Stored=true}};
+            var createGen=await TableDesign.BuildAsync(db,DatabaseKind.SQLite,newGenTable,newGenFields,null,CancellationToken.None);
+            check(createGen.Contains("GENERATED ALWAYS AS (a || b) STORED"),"sqlite generated: designer creates generated column");
+            await ((SqliteProvider)db).ExecuteScriptAsync(createGen,CancellationToken.None);
+            await sp.ExecuteScriptAsync("INSERT INTO gen_new(a,b) VALUES ('x','y');",CancellationToken.None);
+            check((await db.QueryAsync("SELECT s FROM gen_new",1,CancellationToken.None)).Rows[0][0] is "xy","sqlite generated: new generated column computes value");
+            bool genPkRejected=false;try{await TableDesign.BuildAsync(db,DatabaseKind.SQLite,new DbObject(dbs[0],"","gen_bad","表"),[new(){Name="a",Type="TEXT",PrimaryKey=true,GenerationExpression="1"}],null,CancellationToken.None);}catch(ArgumentException){genPkRejected=true;}
+            check(genPkRejected,"sqlite generated: generated column cannot be primary key");
+
             // Legacy workspace compatibility and persisted new fields
             var folder=Path.Combine(Path.GetTempPath(),"DbMink-sqlite-store-"+Guid.NewGuid().ToString("N"));
             var store=new WorkspaceStore(folder);
@@ -296,6 +431,23 @@ public static class SqliteChecks
                 var roTable=roRoot.Children.SelectMany(n=>n.Children).First(n=>n.Object?.Name=="users");
                 await roVm.OpenTableAsync(roTable,100);
                 check(roVm.Tab?.Edits is null,"sqlite vm: readonly connection opens table without edit session");
+                // VM attach/detach flow
+                var attachedVmProfile=vm.Connections[0];
+                check(await vm.AttachSqliteFilesAsync(attachedVmProfile,[extraPath]),"sqlite vm: attach file updates connection profile");
+                check((await new WorkspaceStore(vmFolder).LoadConnectionsAsync()).Single().AttachedFiles.Any(p=>p.Equals(extraPath,StringComparison.OrdinalIgnoreCase)),"sqlite vm: attached files persisted to workspace");
+                var attachRoot=vm.Nodes.Single();
+                await vm.ExpandAsync(attachRoot);
+                check(attachRoot.Children.Any(n=>n.IsDatabase&&n.Database=="extra") && attachRoot.Children.Any(n=>n.IsDatabase&&n.Database==Path.GetFileName(path)),"sqlite vm: tree shows main and attached database nodes");
+                var extraNode=attachRoot.Children.First(n=>n.IsDatabase&&n.Database=="extra");
+                await vm.ExpandAsync(extraNode);
+                var extraTable=extraNode.Children.SelectMany(n=>n.Children).First(n=>n.Object?.Name=="items");
+                await vm.OpenTableAsync(extraTable,100);
+                check(vm.Tab?.Table?.Name=="items" && vm.Tab.Connection?.Database=="extra" && vm.Tab.Edits is not null,"sqlite vm: attached table opens editable");
+                check(await vm.DetachSqliteDatabaseAsync(attachedVmProfile,"extra"),"sqlite vm: detach updates connection profile");
+                check((await new WorkspaceStore(vmFolder).LoadConnectionsAsync()).Single().AttachedFiles.Count==0,"sqlite vm: detached file removed from workspace");
+                var afterDetachRoot=vm.Nodes.Single();
+                await vm.ExpandAsync(afterDetachRoot);
+                check(afterDetachRoot.Children.Any(n=>n.IsCategory&&n.Label=="表") && afterDetachRoot.Children.All(n=>!n.IsDatabase),"sqlite vm: tree returns to direct categories after detach");
             }
             finally{Environment.SetEnvironmentVariable("DBMINK_DATA_DIR",null);}
         }

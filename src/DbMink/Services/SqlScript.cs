@@ -17,6 +17,8 @@ public sealed partial class SqlScript
     private int _line;
     private int _start=1;
     private bool _hasSql;
+    private bool _sqliteTrigger,_sqliteInBody,_sqlitePendingEnd;
+    private int _sqliteCaseDepth,_sqliteTriggerStage;
     // The editor and the streaming executor must agree on custom statement boundaries.
     private Action<int,bool>? _boundary;
     private void MarkSql()
@@ -29,6 +31,25 @@ public sealed partial class SqlScript
         _boundary?.Invoke(end,emitted);
         _pending.Clear();
         _hasSql=false;
+        _sqliteTrigger=false;_sqliteInBody=false;_sqlitePendingEnd=false;_sqliteCaseDepth=0;_sqliteTriggerStage=0;
+    }
+    private void SqliteWord(string word)
+    {
+        if(_sqliteTriggerStage==0){_sqliteTriggerStage=word=="CREATE"?1:-1;return;}
+        if(_sqliteTriggerStage==1){
+            if(word=="TEMP"||word=="TEMPORARY")_sqliteTriggerStage=2;
+            else if(word=="TRIGGER"){_sqliteTrigger=true;_sqliteTriggerStage=3;}
+            else _sqliteTriggerStage=-1;
+            return;
+        }
+        if(_sqliteTriggerStage==2){
+            if(word=="TRIGGER"){_sqliteTrigger=true;_sqliteTriggerStage=3;}else _sqliteTriggerStage=-1;
+            return;
+        }
+        if(!_sqliteTrigger)return;
+        if(!_sqliteInBody){if(word=="BEGIN")_sqliteInBody=true;return;}
+        if(word=="CASE")_sqliteCaseDepth++;
+        else if(word=="END"){if(_sqliteCaseDepth>0)_sqliteCaseDepth--;else _sqlitePendingEnd=true;}
     }
     public SqlScript(DatabaseKind kind)=>_kind=kind;
     private bool Plain=>_quote=='\0' && _commentDepth==0 && _dollar is null;
@@ -63,6 +84,13 @@ public sealed partial class SqlScript
                 if(_escape&&c=='\\'&&i+1<line.Length){_pending.Append(next);i++;continue;}
                 if(c==_quote){if(next==_quote){_pending.Append(next);i++;}else _quote='\0';}continue;
             }
+            if(_kind==DatabaseKind.SQLite && (char.IsLetter(c)||c=='_')){
+                int end=i;while(end<line.Length&&(char.IsLetterOrDigit(line[end])||line[end] is '_' or '$'))end++;
+                var word=line[i..end];MarkSql();_pending.Append(word);SqliteWord(word.ToUpperInvariant());i=end-1;continue;
+            }
+            if(_kind==DatabaseKind.SQLite && c==';' && _sqliteTrigger && _sqliteInBody && (!_sqlitePendingEnd || _sqliteCaseDepth>0)){
+                MarkSql();_pending.Append(c);continue;
+            }
             if(_kind!=DatabaseKind.SqlServer && line.AsSpan(i).StartsWith(_delimiter,StringComparison.Ordinal)){
                 if(_hasSql)batches.Add(new(_pending.ToString(),_start));
                 i+=_delimiter.Length-1;
@@ -93,6 +121,8 @@ public sealed partial class SqlScript
     public ScriptBatch? Finish()
     {
         if(!Plain)throw new FormatException($"第 {_start} 行开始的字符串或注释未闭合。");
+        if(_kind==DatabaseKind.SQLite && _sqliteTrigger && _sqliteInBody && !_sqlitePendingEnd)
+            throw new FormatException($"第 {_start} 行开始的 SQLite 触发器缺少 END;");
         return _hasSql?new(_pending.ToString(),_start):null;
     }
 

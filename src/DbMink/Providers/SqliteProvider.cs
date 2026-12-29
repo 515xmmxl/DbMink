@@ -14,6 +14,65 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
     public static string LogicalDatabase(ConnectionProfile p)
         => string.IsNullOrWhiteSpace(p.FilePath) ? "main" : Path.GetFileName(p.FilePath);
 
+    public static IReadOnlyList<(string Alias,string Path)> AttachedAliases(ConnectionProfile p)
+    {
+        var result=new List<(string Alias,string Path)>();
+        if(p.Kind!=DatabaseKind.SQLite)return result;
+        string main=string.IsNullOrWhiteSpace(p.FilePath)?"":Path.GetFullPath(p.FilePath);
+        var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"main","temp"};
+        foreach(var raw in p.AttachedFiles??[])
+        {
+            if(string.IsNullOrWhiteSpace(raw))continue;
+            string full;
+            try{full=Path.GetFullPath(raw);}catch{continue;}
+            if(main.Length>0 && full.Equals(main,StringComparison.OrdinalIgnoreCase))continue;
+            if(result.Any(a=>a.Path.Equals(full,StringComparison.OrdinalIgnoreCase)))continue;
+            var stem=Path.GetFileNameWithoutExtension(full);
+            var sb=new System.Text.StringBuilder();
+            foreach(var ch in stem)sb.Append(char.IsLetterOrDigit(ch)||ch=='_'?ch:'_');
+            var baseName=sb.Length==0?"db":sb.ToString();
+            var alias=baseName;int n=2;
+            while(!used.Add(alias))alias=baseName+"_"+(n++);
+            result.Add((alias,full));
+        }
+        return result;
+    }
+
+    public static string SchemaFor(ConnectionProfile p,string? database)
+    {
+        if(string.IsNullOrWhiteSpace(database) || database.Equals("main",StringComparison.OrdinalIgnoreCase)
+            || database.Equals(LogicalDatabase(p),StringComparison.OrdinalIgnoreCase))return "main";
+        var match=AttachedAliases(p).FirstOrDefault(a=>a.Alias.Equals(database,StringComparison.OrdinalIgnoreCase));
+        return !string.IsNullOrEmpty(match.Alias)?match.Alias:"main";
+    }
+
+    public bool IsMainDatabase(string? database)=>SchemaFor(profile,database)=="main";
+    public static bool IsMainDatabase(ConnectionProfile p,string? database)=>SchemaFor(p,database)=="main";
+
+    public string SchemaPrefix(string? database)
+    {
+        var schema=SchemaFor(profile,database);
+        return schema=="main"?"":Quote(schema)+".";
+    }
+
+    private string SchemaFor(DbObject table)=>SchemaFor(profile,table.Database);
+
+    private static async Task EnsureHeaderAsync(string path,CancellationToken ct)
+    {
+        if(!File.Exists(path))throw new InvalidOperationException("SQLite 数据库文件不存在："+path);
+        try
+        {
+            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+            if(stream.Length==0)return;
+            var header=new byte[16];var read=0;
+            while(read<header.Length){var n=await stream.ReadAsync(header.AsMemory(read,header.Length-read),ct);if(n==0)break;read+=n;}
+            if(read!=16 || header[0]!=(byte)'S' || header[1]!=(byte)'Q' || header[2]!=(byte)'L' || header[3]!=(byte)'i' || header[4]!=(byte)'t' || header[5]!=(byte)'e')
+                throw new InvalidOperationException("所选文件不是有效的 SQLite 数据库，或为不支持的加密数据库。");
+        }
+        catch(InvalidOperationException){throw;}
+        catch(Exception ex){throw new InvalidOperationException("无法读取 SQLite 数据库文件："+ex.Message,ex);}
+    }
+
     public static void CreateEmptyFile(string path)
     {
         if(string.IsNullOrWhiteSpace(path))throw new InvalidOperationException("请指定 SQLite 数据库文件路径。");
@@ -65,23 +124,8 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
     {
         if(_connection is not null)return _connection;
         var path=FilePath();
-        if(!File.Exists(path))throw new InvalidOperationException("SQLite 数据库文件不存在："+path);
-        try
-        {
-            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
-            {
-                if(stream.Length>0)
-                {
-                    var header=new byte[16];
-                    var read=0;
-                    while(read<header.Length){var n=await stream.ReadAsync(header.AsMemory(read,header.Length-read),ct);if(n==0)break;read+=n;}
-                    if(read!=16 || header[0]!=(byte)'S' || header[1]!=(byte)'Q' || header[2]!=(byte)'L' || header[3]!=(byte)'i' || header[4]!=(byte)'t' || header[5]!=(byte)'e')
-                        throw new InvalidOperationException("所选文件不是有效的 SQLite 数据库，或为不支持的加密数据库。");
-                }
-            }
-        }
-        catch(InvalidOperationException){throw;}
-        catch(Exception ex){throw new InvalidOperationException("无法读取 SQLite 数据库文件："+ex.Message,ex);}
+        await EnsureHeaderAsync(path,ct);
+        foreach(var (_,attachedPath) in AttachedAliases(profile))await EnsureHeaderAsync(attachedPath,ct);
         var connection=new SqliteConnection(ConnectionString().ConnectionString);
         try
         {
@@ -90,6 +134,12 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
             {
                 command.CommandText="PRAGMA busy_timeout = "+(Math.Max(1,profile.Timeout)*1000)+"; PRAGMA foreign_keys = "+(profile.ForeignKeys?"ON":"OFF")+";";
                 await command.ExecuteNonQueryAsync(ct);
+            }
+            foreach(var (alias,attachedPath) in AttachedAliases(profile))
+            {
+                await using var attach=connection.CreateCommand();
+                attach.CommandText="ATTACH DATABASE "+DataValues.String(attachedPath,DatabaseKind.SQLite)+" AS "+Quote(alias)+";";
+                await attach.ExecuteNonQueryAsync(ct);
             }
             _connection=connection;return connection;
         }
@@ -108,7 +158,11 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
     }
 
     public string Quote(string name)=>"\""+name.Replace("\"","\"\"")+"\"";
-    public string Qualified(DbObject table)=>Quote(table.Name);
+    public string Qualified(DbObject table)
+    {
+        var schema=SchemaFor(table);
+        return schema=="main"?Quote(table.Name):Quote(schema)+"."+Quote(table.Name);
+    }
 
     public string PageSql(DbObject table,string filter,int page,int size)
     {
@@ -151,49 +205,142 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
 
     private async Task<bool> IsWithoutRowIdAsync(DbObject table,CancellationToken ct)
     {
-        var result=await Metadata("SELECT sql FROM sqlite_master WHERE type='table' AND name=@name",ct,("@name",table.Name));
-        if(result.Rows.Count==0)return false;
-        var sql=Text(result.Rows[0][0]);
+        var sql=await TableCreateSqlAsync(table,ct);
         return sql.Contains("WITHOUT ROWID",StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<bool> TableSqlContainsAsync(DbObject table,string keyword,CancellationToken ct)
+    private Task<QueryResult> TableSchemaQuery(DbObject table,string sql,CancellationToken ct)
+        => Metadata(sql.Replace("FROM sqlite_master","FROM "+SchemaPrefix(table.Database)+"sqlite_master"),ct,("@name",table.Name));
+
+    private async Task<string> TableCreateSqlAsync(DbObject table,CancellationToken ct)
     {
-        var result=await Metadata("SELECT sql FROM sqlite_master WHERE type='table' AND name=@name",ct,("@name",table.Name));
-        return result.Rows.Count>0 && Text(result.Rows[0][0]).Contains(keyword,StringComparison.OrdinalIgnoreCase);
+        var result=await TableSchemaQuery(table,"SELECT sql FROM sqlite_master WHERE type='table' AND name=@name",ct);
+        return result.Rows.Count==0?"":Text(result.Rows[0][0]);
     }
 
     public async Task<IReadOnlyList<string>> DatabasesAsync(CancellationToken ct)
     {
         await OpenAsync(ct);
-        return [LogicalDatabase(profile)];
+        var names=new List<string>{LogicalDatabase(profile)};
+        names.AddRange(AttachedAliases(profile).Select(a=>a.Alias));
+        return names;
     }
 
     private static string ObjectKind(string type)=>type switch{"table"=>"表","view"=>"视图","index"=>"索引","trigger"=>"触发器",_=>type};
 
     public async Task<IReadOnlyList<DbObject>> ObjectsAsync(string database,CancellationToken ct)
     {
-        var result=await Metadata("SELECT type,name,tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 WHEN 'index' THEN 2 ELSE 3 END, name",ct);
+        var result=await Metadata($"SELECT type,name,tbl_name FROM {SchemaPrefix(database)}sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 WHEN 'index' THEN 2 ELSE 3 END, name",ct);
         return result.Rows.Select(r=>new DbObject(database,"",Text(r[1]),ObjectKind(Text(r[0])))).ToArray();
     }
 
     public async Task<IReadOnlyList<DbObject>> ObjectsLiteAsync(string database,CancellationToken ct)
     {
-        var result=await Metadata("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table','view') ORDER BY type DESC, name",ct);
+        var result=await Metadata($"SELECT type,name FROM {SchemaPrefix(database)}sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table','view') ORDER BY type DESC, name",ct);
         return result.Rows.Select(r=>new DbObject(database,"",Text(r[1]),ObjectKind(Text(r[0])))).ToArray();
     }
 
     public async Task<IReadOnlyList<ColumnInfo>> ColumnsAsync(DbObject table,CancellationToken ct)
     {
-        var rows=await Metadata($"PRAGMA table_xinfo({Quote(table.Name)})",ct);
+        var createSql=await TableCreateSqlAsync(table,ct);
+        var generatedColumns=ParseGeneratedColumns(createSql);
+        var tableSchema=SchemaFor(profile,table.Database);
+        var rows=await Metadata("SELECT * FROM pragma_table_xinfo(@table, @schema)",ct,("@table",table.Name),("@schema",tableSchema));
         var raw=rows.Rows.Select(r=>(Name:Text(r[1]),Type:Text(r[2]),NotNull:Int(r[3])!=0,Default:r[4] is null or DBNull?"":Text(r[4]),HasDefault:r[4] is not null and not DBNull,Pk:Int(r[5]),Hidden:Int(r[6]))).ToArray();
         var pkCount=raw.Count(c=>c.Pk>0);
         return raw.Select(c=>{
-            bool generated=c.Hidden is 1 or 2 or 3;
+            generatedColumns.TryGetValue(c.Name,out var gen);
+            bool generated=c.Hidden is 1 or 2 or 3 || gen.Expression is not null;
             bool identity=c.Pk>0 && pkCount==1 && c.Type.Trim().Equals("INTEGER",StringComparison.OrdinalIgnoreCase);
             return new ColumnInfo(c.Name,c.Type,c.NotNull==false && c.Pk==0,c.Pk>0,c.Default,"",
-                IsGenerated:generated && c.Hidden!=1,HasDefault:c.HasDefault,IsIdentity:identity){Extra=generated?"generated":""};
+                IsGenerated:generated && c.Hidden!=1,HasDefault:c.HasDefault,IsIdentity:identity,
+                GenerationExpression:gen.Expression??"",Stored:gen.Stored){Extra=generated?"generated":""};
         }).ToArray();
+    }
+
+    private static Dictionary<string,(string? Expression,bool Stored)> ParseGeneratedColumns(string createSql)
+    {
+        var map=new Dictionary<string,(string? Expression,bool Stored)>(StringComparer.OrdinalIgnoreCase);
+        var open=createSql.IndexOf('(');if(open<0)return map;
+        var items=new List<string>();int depth=0,i=open+1,start=open+1;
+        while(i<createSql.Length)
+        {
+            char c=createSql[i],next=i+1<createSql.Length?createSql[i+1]:'\0';
+            if(c=='\''){i++;while(i<createSql.Length){if(createSql[i]=='\''){if(i+1<createSql.Length&&createSql[i+1]=='\''){i+=2;continue;}i++;break;}i++;}continue;}
+            if(c=='"'||c=='`'||c=='['){char close=c=='['?']':c;i++;while(i<createSql.Length){if(createSql[i]==close){if(close!=']'&&i+1<createSql.Length&&createSql[i+1]==close){i+=2;continue;}i++;break;}i++;}continue;}
+            if(c=='-'&&next=='-'){while(i<createSql.Length&&createSql[i] is not ('\r' or '\n'))i++;continue;}
+            if(c=='/'&&next=='*'){i+=2;while(i+1<createSql.Length&&!(createSql[i]=='*'&&createSql[i+1]=='/'))i++;i=Math.Min(createSql.Length,i+2);continue;}
+            if(c=='(')depth++;
+            else if(c==')')
+            {
+                if(depth==0){items.Add(createSql[start..i]);break;}
+                depth--;
+            }
+            else if(c==','&&depth==0){items.Add(createSql[start..i]);start=i+1;}
+            i++;
+        }
+        foreach(var raw in items)
+        {
+            var item=raw.Trim();if(item.Length==0)continue;
+            int pos=0;string? column=null;
+            if(item[0] is '"' or '`' or '[')
+            {
+                char close=item[0]=='['?']':item[0];pos=1;var sb=new System.Text.StringBuilder();
+                while(pos<item.Length)
+                {
+                    if(item[pos]==close){if(close!=']'&&pos+1<item.Length&&item[pos+1]==close){sb.Append(close);pos+=2;continue;}pos++;break;}
+                    sb.Append(item[pos]);pos++;
+                }
+                column=sb.ToString();
+            }
+            else
+            {
+                int idEnd=pos;while(idEnd<item.Length&&(char.IsLetterOrDigit(item[idEnd])||item[idEnd] is '_' or '$'))idEnd++;
+                if(idEnd>pos)column=item[pos..idEnd];pos=idEnd;
+            }
+            if(column is null)continue;
+            if(column.Equals("PRIMARY",StringComparison.OrdinalIgnoreCase)||column.Equals("UNIQUE",StringComparison.OrdinalIgnoreCase)
+                ||column.Equals("CHECK",StringComparison.OrdinalIgnoreCase)||column.Equals("FOREIGN",StringComparison.OrdinalIgnoreCase)
+                ||column.Equals("CONSTRAINT",StringComparison.OrdinalIgnoreCase))continue;
+            // 查找生成列表达式：GENERATED ALWAYS AS (...) 或 AS (...)
+            int exprStart=-1;int scan=pos;
+            while(scan<item.Length)
+            {
+                char c=item[scan],next=scan+1<item.Length?item[scan+1]:'\0';
+                if(c=='\''){scan++;while(scan<item.Length){if(item[scan]=='\''){if(scan+1<item.Length&&item[scan+1]=='\''){scan+=2;continue;}scan++;break;}scan++;}continue;}
+                if(c=='"'||c=='`'||c=='['){char close=c=='['?']':c;scan++;while(scan<item.Length){if(item[scan]==close){if(close!=']'&&scan+1<item.Length&&item[scan+1]==close){scan+=2;continue;}scan++;break;}scan++;}continue;}
+                if(char.IsLetter(c)||c=='_')
+                {
+                    int s=scan;scan++;while(scan<item.Length&&(char.IsLetterOrDigit(item[scan])||item[scan] is '_' or '$'))scan++;
+                    var word=item[s..scan].ToUpperInvariant();
+                    if(word=="ALWAYS")continue;
+                    if(word=="AS")
+                    {
+                        int j=scan;while(j<item.Length&&char.IsWhiteSpace(item[j]))j++;
+                        if(j<item.Length&&item[j]=='('){exprStart=j;break;}
+                    }
+                    continue;
+                }
+                scan++;
+            }
+            if(exprStart<0)continue;
+            int exprDepth=0;int e=exprStart;bool closed=false;
+            while(e<item.Length)
+            {
+                char c=item[e],next=e+1<item.Length?item[e+1]:'\0';
+                if(c=='\''){e++;while(e<item.Length){if(item[e]=='\''){if(e+1<item.Length&&item[e+1]=='\''){e+=2;continue;}e++;break;}e++;}continue;}
+                if(c=='"'||c=='`'||c=='['){char close=c=='['?']':c;e++;while(e<item.Length){if(item[e]==close){if(close!=']'&&e+1<item.Length&&item[e+1]==close){e+=2;continue;}e++;break;}e++;}continue;}
+                if(c=='(')exprDepth++;
+                else if(c==')'){exprDepth--;if(exprDepth==0){e++;closed=true;break;}}
+                e++;
+            }
+            if(!closed)continue;
+            var expression=item[(exprStart+1)..(e-1)].Trim();
+            var tail=item[e..].TrimStart();
+            bool stored=System.Text.RegularExpressions.Regex.IsMatch(tail,@"^(?:STORED)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            map[column]=(expression,stored);
+        }
+        return map;
     }
 
     private static int Int(object? value)=>value is null or DBNull?0:Convert.ToInt32(value,CultureInfo.InvariantCulture);
@@ -202,13 +349,14 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
 
     public async Task<IReadOnlyList<IndexInfo>> IndexesAsync(DbObject table,CancellationToken ct)
     {
-        var list=await Metadata($"PRAGMA index_list({Quote(table.Name)})",ct);
+        var tableSchema=SchemaFor(profile,table.Database);
+        var list=await Metadata("SELECT * FROM pragma_index_list(@table, @schema)",ct,("@table",table.Name),("@schema",tableSchema));
         var result=new List<IndexInfo>();
         foreach(var r in list.Rows)
         {
             var name=Text(r[1]);if(name.StartsWith("sqlite_autoindex_",StringComparison.OrdinalIgnoreCase))continue;
             bool unique=Int(r[2])!=0;var origin=Text(r[3]);
-            var cols=await Metadata($"PRAGMA index_info({Quote(name)})",ct);
+            var cols=await Metadata("SELECT * FROM pragma_index_info(@index, @schema)",ct,("@index",name),("@schema",tableSchema));
             foreach(var c in cols.Rows)
             {
                 var column=Text(c[2]);if(column.Length==0)column="(表达式)";
@@ -221,20 +369,21 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
 
     public async Task<IReadOnlyList<ForeignKeyInfo>> ForeignKeysAsync(string database,CancellationToken ct)
     {
-        var tables=await Metadata("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",ct);
+        var schema=SchemaFor(profile,database);
+        var tables=await Metadata($"SELECT name FROM {Quote(schema)}.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",ct);
         var result=new List<ForeignKeyInfo>();
         var pkCache=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);
         async Task<List<string>> PkColumnsAsync(string name)
         {
             if(pkCache.TryGetValue(name,out var cached))return cached;
-            var cols=await Metadata($"PRAGMA table_info({Quote(name)})",ct);
+            var cols=await Metadata("SELECT * FROM pragma_table_info(@table, @schema)",ct,("@table",name),("@schema",schema));
             var pk=cols.Rows.Select(r=>(Name:Text(r[1]),Pk:Int(r[5]))).Where(c=>c.Pk>0).OrderBy(c=>c.Pk).Select(c=>c.Name).ToList();
             pkCache[name]=pk;return pk;
         }
         foreach(var row in tables.Rows)
         {
             var table=Text(row[0]);
-            var fks=await Metadata($"PRAGMA foreign_key_list({Quote(table)})",ct);
+            var fks=await Metadata("SELECT * FROM pragma_foreign_key_list(@table, @schema)",ct,("@table",table),("@schema",schema));
             foreach(var group in fks.Rows.GroupBy(r=>Int(r[0])).OrderBy(g=>g.Key))
             {
                 var ordered=group.OrderBy(r=>Int(r[1])).ToArray();
@@ -257,7 +406,7 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
 
     public async Task<string> DefinitionAsync(DbObject obj,CancellationToken ct)
     {
-        var result=await Metadata("SELECT sql FROM sqlite_master WHERE type=@type AND name=@name",ct,("@type",obj.Kind switch{"表"=>"table","视图"=>"view","索引"=>"index","触发器"=>"trigger",_=>"table"}),("@name",obj.Name));
+        var result=await Metadata($"SELECT sql FROM {SchemaPrefix(obj.Database)}sqlite_master WHERE type=@type AND name=@name",ct,("@type",obj.Kind switch{"表"=>"table","视图"=>"view","索引"=>"index","触发器"=>"trigger",_=>"table"}),("@name",obj.Name));
         if(result.Rows.Count==0 || result.Rows[0][0] is null or DBNull)return "";
         var sql=Text(result.Rows[0][0]).TrimEnd();
         return sql.EndsWith(';')?sql:sql+";";
@@ -266,22 +415,27 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
     public async Task<TableInfo> TableInfoAsync(DbObject table,CancellationToken ct)
     {
         var entries=new List<(string Label,string Value)>();
-        var sqlResult=await Metadata("SELECT sql FROM sqlite_master WHERE type='table' AND name=@name",ct,("@name",table.Name));
-        if(sqlResult.Rows.Count==0)throw new InvalidOperationException("未找到表信息。");
-        var createSql=Text(sqlResult.Rows[0][0]);
+        var schemaPrefix=SchemaPrefix(table.Database);
+        var createSql=await TableCreateSqlAsync(table,ct);
+        if(createSql.Length==0)throw new InvalidOperationException("未找到表信息。");
         entries.Add(("对象类型",createSql.Contains("VIRTUAL TABLE",StringComparison.OrdinalIgnoreCase)?"虚拟表":"表"));
-        var countResult=await QueryAsync($"SELECT COUNT(*) FROM {Quote(table.Name)}",1,ct);
+        var countResult=await QueryAsync($"SELECT COUNT(*) FROM {Qualified(table)}",1,ct);
         if(countResult.Rows.Count>0)entries.Add(("行数",TableInfoFormat.Count(countResult.Rows[0][0])));
         var columns=await ColumnsAsync(table,ct);
         entries.Add(("列数",TableInfoFormat.Count(columns.Count)));
-        var indexResult=await QueryAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name={DataValues.String(table.Name,DatabaseKind.SQLite)} AND sql IS NOT NULL",1,ct);
+        var tableLit=DataValues.String(table.Name,DatabaseKind.SQLite);
+        var indexResult=await QueryAsync($"SELECT COUNT(*) FROM {schemaPrefix}sqlite_master WHERE type='index' AND tbl_name={tableLit} AND sql IS NOT NULL",1,ct);
         if(indexResult.Rows.Count>0)entries.Add(("索引数",TableInfoFormat.Count(indexResult.Rows[0][0])));
-        var triggerResult=await QueryAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name={DataValues.String(table.Name,DatabaseKind.SQLite)}",1,ct);
+        var triggerResult=await QueryAsync($"SELECT COUNT(*) FROM {schemaPrefix}sqlite_master WHERE type='trigger' AND tbl_name={tableLit}",1,ct);
         if(triggerResult.Rows.Count>0)entries.Add(("触发器数",TableInfoFormat.Count(triggerResult.Rows[0][0])));
         entries.Add(("WITHOUT ROWID",createSql.Contains("WITHOUT ROWID",StringComparison.OrdinalIgnoreCase)?"是":"否"));
         if(createSql.Contains("STRICT",StringComparison.OrdinalIgnoreCase))entries.Add(("STRICT 表","是"));
-        var seq=await Metadata("SELECT seq FROM sqlite_sequence WHERE name=@name",ct,("@name",table.Name));
-        if(seq.Rows.Count>0)entries.Add(("自增序列",TableInfoFormat.Count(seq.Rows[0][0])));
+        var seqTable=await Metadata($"SELECT name FROM {schemaPrefix}sqlite_master WHERE type='table' AND name='sqlite_sequence'",ct);
+        if(seqTable.Rows.Count>0)
+        {
+            var seq=await Metadata($"SELECT seq FROM {schemaPrefix}sqlite_sequence WHERE name=@name",ct,("@name",table.Name));
+            if(seq.Rows.Count>0)entries.Add(("自增序列",TableInfoFormat.Count(seq.Rows[0][0])));
+        }
         var pageSize=await Metadata("PRAGMA page_size",ct);
         if(pageSize.Rows.Count>0)entries.Add(("页面大小",TableInfoFormat.Bytes(Long(pageSize.Rows[0][0]))));
         var encoding=await Metadata("PRAGMA encoding",ct);
@@ -570,6 +724,24 @@ public sealed class SqliteProvider(ConnectionProfile profile) : IDbProvider, IEd
         }
         Emit();
         return result;
+    }
+
+    public async Task BackupToAsync(string destination,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(destination))throw new InvalidOperationException("请指定备份文件路径。");
+        var dest=Path.GetFullPath(destination);var main=FilePath();
+        if(dest.Equals(main,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("备份文件不能与当前数据库文件相同。");
+        var dir=Path.GetDirectoryName(dest);
+        if(!string.IsNullOrWhiteSpace(dir))Directory.CreateDirectory(dir);
+        if(File.Exists(dest))throw new InvalidOperationException("备份目标文件已存在："+dest);
+        var conn=await OpenAsync(ct);
+        try
+        {
+            await using var command=conn.CreateCommand();command.CommandTimeout=0;
+            command.CommandText="VACUUM INTO "+DataValues.String(dest,DatabaseKind.SQLite)+";";
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        catch(SqliteException ex){throw Translate(ex,profile.ReadOnly);}
     }
 
     private async Task ExecuteNonQueryAsync(string sql,CancellationToken ct)

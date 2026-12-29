@@ -115,6 +115,7 @@ public static class TableDesign
         {
             SchemaTools.ValidType(f.Type);
             ValidateDefault(f);
+            ValidateSqliteGeneration(f);
             if(f.Identity&&(!f.PrimaryKey||!f.Type.Trim().Equals("INTEGER",StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException($"自增字段 {f.Name} 需要为 INTEGER 主键。");
         }
@@ -124,12 +125,23 @@ public static class TableDesign
         foreach(var f in rows)
         {
             string dt=(f.Default??"").Trim();
-            var info=new ColumnInfo(f.Name,f.Type.Trim(),!f.PrimaryKey&&f.Nullable,f.PrimaryKey,dt,f.Comment,false,IsGenerated:false,HasDefault:dt.Length>0,IsIdentity:f.Identity);
+            var info=new ColumnInfo(f.Name,f.Type.Trim(),!f.PrimaryKey&&f.Nullable,f.PrimaryKey,dt,f.Comment,false,IsGenerated:f.GenerationExpression.Length>0,HasDefault:dt.Length>0,IsIdentity:f.Identity,
+                GenerationExpression:(f.GenerationExpression??"").Trim(),Stored:f.Stored);
             parts.Add(inline&&f.PrimaryKey?db.Quote(f.Name)+" INTEGER PRIMARY KEY AUTOINCREMENT":SchemaTools.ColumnSql(db,DatabaseKind.SQLite,info with{IsIdentity=false}));
         }
         if(!inline && rows.Any(f=>f.PrimaryKey))
             parts.Add("PRIMARY KEY ("+string.Join(", ",rows.Where(f=>f.PrimaryKey).Select(f=>db.Quote(f.Name)))+")");
         return $"CREATE TABLE {db.Qualified(table)} (\n  {string.Join(",\n  ",parts)}\n);";
+    }
+
+    private static void ValidateSqliteGeneration(FieldDefinition f)
+    {
+        var expr=(f.GenerationExpression??"").Trim();
+        if(expr.Length==0)return;
+        if(expr.IndexOfAny([';','\0'])>=0 || expr.Contains("--") || expr.Contains("/*"))
+            throw new ArgumentException($"请检查 {f.Name} 的生成表达式。");
+        if(f.PrimaryKey || f.Identity)throw new ArgumentException($"生成列 {f.Name} 不能同时设置为主键或自增。");
+        if(!string.IsNullOrWhiteSpace(f.Default))throw new ArgumentException($"生成列 {f.Name} 不能设置默认值。");
     }
 
     private static void ValidateDefault(FieldDefinition f)
@@ -148,9 +160,10 @@ public static class TableDesign
         if(rows.Select(f=>f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=rows.Count)throw new ArgumentException("存在重复的字段名称。");
         if(rows.Any(f=>f.Tag))throw new ArgumentException("SQLite 不支持标签字段。");
         if(rows.Count(f=>f.Identity)>1)throw new ArgumentException("请只设置一个自增字段。");
-        foreach(var f in rows){SchemaTools.ValidType(f.Type);ValidateDefault(f);}
+        foreach(var f in rows){SchemaTools.ValidType(f.Type);ValidateDefault(f);ValidateSqliteGeneration(f);}
         if(original is null)return BuildSqliteCreate(db,table,rows,rows.Any(f=>f.Identity));
-        if(original.Any(c=>c.IsGenerated))throw new ArgumentException("表包含生成列，请在 SQL 编辑器中修改表结构。");
+        if(db is DbMink.Providers.SqliteProvider attachedCheck && !attachedCheck.IsMainDatabase(table.Database))
+            throw new NotSupportedException("附加数据库中的表暂不支持在表设计器中修改，请在 SQL 编辑器中操作。");
 
         string nameLit=DataValues.String(table.Name,DatabaseKind.SQLite);
         var tableSqlResult=await db.QueryAsync($"SELECT sql FROM sqlite_master WHERE type='table' AND name={nameLit}",1,ct);
@@ -175,6 +188,7 @@ public static class TableDesign
             {
                 if(f.PrimaryKey||f.Identity)throw new ArgumentException($"SQLite 新增字段 {f.Name} 不能同时设置为主键或自增，请通过 SQL 编辑器重建表。");
                 string dt=(f.Default??"").Trim();
+                if(f.GenerationExpression.Length>0){native=false;break;}
                 if(!f.Nullable && dt.Length==0)throw new ArgumentException($"新增非空字段 {f.Name} 需要填写默认值。");
                 if(!f.Nullable && IsNonConstantDefault(dt)){native=false;break;}
                 if(IsNonConstantDefault(dt) && dt.Length>=0) { }
@@ -210,7 +224,8 @@ public static class TableDesign
         {
             var f=changed[0];var o=f.Original!;
             if(f.Name!=o.Name && f.Type.Trim().Equals(o.Type.Trim(),StringComparison.OrdinalIgnoreCase)
-                && (f.Default??"").Trim()==(o.Default??"").Trim() && f.Nullable==o.Nullable && f.Identity==o.IsIdentity && f.PrimaryKey==o.PrimaryKey)
+                && (f.Default??"").Trim()==(o.Default??"").Trim() && f.Nullable==o.Nullable && f.Identity==o.IsIdentity && f.PrimaryKey==o.PrimaryKey
+                && f.GenerationExpression==o.GenerationExpression && f.Stored==o.Stored)
                 return $"ALTER TABLE {db.Qualified(table)} RENAME COLUMN {db.Quote(o.Name)} TO {db.Quote(f.Name)};";
         }
         if(changed.Count==0 && added.Count==0 && removed.Count==0 && sameOrder)
@@ -231,6 +246,8 @@ public static class TableDesign
         || f.Nullable!=o.Nullable
         || f.Identity!=o.IsIdentity
         || f.PrimaryKey!=o.PrimaryKey
+        || f.GenerationExpression!=o.GenerationExpression
+        || f.Stored!=o.Stored
         || f.Tag!=o.IsTag;
 
     private static async Task<string> BuildSqliteRebuildAsync(IDbProvider db,DbObject table,IReadOnlyList<FieldDefinition> rows,IReadOnlyList<ColumnInfo> original,
@@ -240,7 +257,7 @@ public static class TableDesign
         foreach(var f in added)
         {
             if(f.PrimaryKey||f.Identity)throw new ArgumentException($"SQLite 不能直接新增主键或自增字段 {f.Name}，请先在 SQL 编辑器中重建表。");
-            if(!f.Nullable && string.IsNullOrWhiteSpace(f.Default))throw new ArgumentException($"新增非空字段 {f.Name} 需要填写默认值，否则无法为已有行生成数据。");
+            if(!f.Nullable && string.IsNullOrWhiteSpace(f.Default) && string.IsNullOrWhiteSpace(f.GenerationExpression))throw new ArgumentException($"新增非空字段 {f.Name} 需要填写默认值，否则无法为已有行生成数据。");
         }
         foreach(var f in rows.Where(f=>f.Identity))
             if(!f.PrimaryKey||!f.Type.Trim().Equals("INTEGER",StringComparison.OrdinalIgnoreCase))
@@ -265,7 +282,8 @@ public static class TableDesign
         foreach(var f in rows)
         {
             string dt=(f.Default??"").Trim();
-            var info=new ColumnInfo(f.Name,f.Type.Trim(),!f.PrimaryKey&&f.Nullable,f.PrimaryKey,dt,f.Comment,false,IsGenerated:false,HasDefault:dt.Length>0,IsIdentity:f.Identity);
+            var info=new ColumnInfo(f.Name,f.Type.Trim(),!f.PrimaryKey&&f.Nullable,f.PrimaryKey,dt,f.Comment,false,IsGenerated:f.GenerationExpression.Length>0,HasDefault:dt.Length>0,IsIdentity:f.Identity,
+                GenerationExpression:(f.GenerationExpression??"").Trim(),Stored:f.Stored);
             parts.Add(inline&&f.PrimaryKey
                 ? db.Quote(f.Name)+" INTEGER PRIMARY KEY AUTOINCREMENT"
                 : SchemaTools.ColumnSql(db,DatabaseKind.SQLite,info with{IsIdentity=false}));
@@ -308,7 +326,7 @@ public static class TableDesign
         string temp=db.Quote(tempName);
         lines.Add($"CREATE TABLE {temp} (\n  {string.Join(",\n  ",parts)}\n){suffix};");
 
-        var copy=rows.Where(f=>f.Original is not null).Select(f=>f.Name).ToArray();
+        var copy=rows.Where(f=>f.Original is not null && string.IsNullOrWhiteSpace(f.GenerationExpression)).Select(f=>f.Name).ToArray();
         if(copy.Length>0)
         {
             var cols=string.Join(", ",copy.Select(db.Quote));

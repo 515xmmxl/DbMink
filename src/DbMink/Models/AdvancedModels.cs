@@ -23,13 +23,16 @@ public sealed class FieldDefinition
     public bool Indexed { get; set; }
     public static FieldDefinition FromColumn(ColumnInfo c)=>new(){
         Original=c,Name=c.Name,Type=c.Type,Default=c.Default,Comment=c.Comment,Tag=c.IsTag,
-        Nullable=c.Nullable,PrimaryKey=c.PrimaryKey,Identity=c.IsIdentity
+        Nullable=c.Nullable,PrimaryKey=c.PrimaryKey,Identity=c.IsIdentity,
+        GenerationExpression=c.GenerationExpression,Stored=c.Stored
     };
     public string Name { get; set; } = "";
     public string Type { get; set; } = "VARCHAR(255)";
     public bool Nullable { get; set; } = true;
     public bool PrimaryKey { get; set; }
     public bool Identity { get; set; }
+    public string GenerationExpression { get; set; } = "";
+    public bool Stored { get; set; }
     public bool Tag { get; set; }
     public string Default { get; set; } = "";
 }

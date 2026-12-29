@@ -17,6 +17,7 @@ public static partial class SchemaTools
         if(kind==DatabaseKind.TDengine){if(c.HasDefault||c.IsIdentity)throw new NotSupportedException("TDengine 字段不支持此默认表达式或自增设置。");return name+" "+type;}
         if(kind==DatabaseKind.SqlServer&&type.ToLowerInvariant() is "rowversion" or "timestamp")return name+" "+type;
         if(kind==DatabaseKind.SQLite && c.IsIdentity && c.PrimaryKey && type.Equals("INTEGER",StringComparison.OrdinalIgnoreCase))return name+" INTEGER PRIMARY KEY AUTOINCREMENT";
+        if(kind==DatabaseKind.SQLite && c.GenerationExpression.Length>0)return name+" "+type+" GENERATED ALWAYS AS ("+c.GenerationExpression+") "+(c.Stored?"STORED":"VIRTUAL");
         if(c.GenerationExpression.Length>0)return kind switch{
             DatabaseKind.SqlServer=>name+" AS ("+c.GenerationExpression+")"+(c.Stored?" PERSISTED":""),
             DatabaseKind.PostgreSQL=>name+" "+type+" GENERATED ALWAYS AS ("+c.GenerationExpression+") STORED",

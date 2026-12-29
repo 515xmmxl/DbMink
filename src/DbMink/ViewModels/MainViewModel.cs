@@ -65,7 +65,7 @@ public sealed partial class MainViewModel : Observable
             Settings = await Store.LoadSettingsAsync();
             if(Settings.PersistLogs)foreach(var entry in await Store.LoadLogsAsync())Logs.Add(entry);
             foreach(var group in await Store.LoadGroupsAsync()) if(!Groups.Contains(group)) Groups.Add(group);
-            foreach(var p in await Store.LoadConnectionsAsync()) { if(p.Kind==DatabaseKind.SQLite && !string.IsNullOrWhiteSpace(p.FilePath)) p.Database=SqliteProvider.LogicalDatabase(p); Connections.Add(p); if(!Groups.Contains(p.Group)) Groups.Add(p.Group); }
+            foreach(var p in await Store.LoadConnectionsAsync()) { if(p.Kind==DatabaseKind.SQLite) { p.AttachedFiles??=[]; if(!string.IsNullOrWhiteSpace(p.FilePath)) p.Database=SqliteProvider.LogicalDatabase(p); } Connections.Add(p); if(!Groups.Contains(p.Group)) Groups.Add(p.Group); }
             foreach(var item in await Store.LoadHistoryAsync()) History.Add(item);
             foreach(var item in await Store.LoadSavedQueriesAsync()) SavedQueries.Add(item);
             RebuildTree();
@@ -140,7 +140,7 @@ public sealed partial class MainViewModel : Observable
                 fields.Children.Add(CreateLoadPlaceholder(node.Profile));
                 node.Children.Add(fields);
                 detail="字段目录";
-            } else if(node.Database is null && node.Profile.Kind!=DatabaseKind.SQLite) {
+            } else if(node.Database is null && !(node.Profile.Kind==DatabaseKind.SQLite && SqliteProvider.AttachedAliases(node.Profile).Count==0)) {
                 var databases = await provider.DatabasesAsync(ct); node.Children.Clear();
                 foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(CreateLoadPlaceholder(node.Profile)); node.Children.Add(child); }
                 detail=$"{databases.Count} 个数据库";

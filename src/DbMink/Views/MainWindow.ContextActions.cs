@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         (string Label,string Action)[] actions=node.Profile.Kind switch{
             DatabaseKind.MySQL=>[("分析表","analyze"),("检查表","check"),("优化表","optimize"),("修复表","repair")],
             DatabaseKind.PostgreSQL=>[("清理 (VACUUM)","vacuum"),("分析 (ANALYZE)","analyze")],
-            DatabaseKind.SQLite=>[("清理 (VACUUM)","vacuum"),("分析 (ANALYZE)","analyze")],
+            DatabaseKind.SQLite=>[("完整性检查","integrity"),("快速检查","quick_check"),("重建索引 (REINDEX)","reindex"),("清理 (VACUUM)","vacuum"),("分析 (ANALYZE)","analyze")],
             DatabaseKind.SqlServer=>[("更新统计信息","statistics")],
             _=>[]};
         if(actions.Length==0)return null;
@@ -402,6 +402,99 @@ public sealed partial class MainWindow
             await dialog.ShowDialog(this);
         }catch(Exception ex){_vm.Log("复制表失败："+ex.Message,"Error");}
     }
+    private async Task AttachSqliteDatabasesAsync(ObjectNode node)
+    {
+        if(_vm.Busy){_vm.Log("请先等待当前任务完成。");return;}
+        var profile=node.Profile;
+        try
+        {
+            var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="附加 SQLite 数据库",AllowMultiple=true,FileTypeFilter=[new FilePickerFileType("SQLite 数据库"){Patterns=["*.db","*.sqlite","*.sqlite3","*.db3"]}]});
+            var paths=files.Select(f=>f.TryGetLocalPath()??f.Path.LocalPath).Where(p=>!string.IsNullOrWhiteSpace(p)).ToArray();
+            if(paths.Length==0)return;
+            if(await _vm.AttachSqliteFilesAsync(profile,paths))
+            {
+                _databaseLists.Remove(profile.Id);
+                if(_vm.Connection?.Id==profile.Id)await RefreshDatabasePicker(true);
+            }
+        }catch(Exception ex){_vm.Log("附加数据库失败："+ex.Message,"Error");}
+    }
+    private async Task DetachSqliteDatabaseAsync(ObjectNode node)
+    {
+        if(node.Database is not {} database)return;
+        if(!await Confirm($"卸载附加数据库 {database}？不影响磁盘上的数据库文件，但引用它的查询页需要重新选择。","卸载附加数据库"))return;
+        var profile=node.Profile;
+        try
+        {
+            if(await _vm.DetachSqliteDatabaseAsync(profile,database))
+            {
+                _databaseLists.Remove(profile.Id);
+                if(_vm.Connection?.Id==profile.Id){await RefreshDatabasePicker(true);await RefreshObjects(profile);}
+            }
+        }catch(Exception ex){_vm.Log("卸载附加数据库失败："+ex.Message,"Error");}
+    }
+    private async Task BackupSqliteDatabaseAsync(ObjectNode node)
+    {
+        var profile=MenuProfile(node);
+        if(_vm.Busy||_vm.IsClosed(profile)){_vm.Log("请先打开连接并等待当前任务完成。");return;}
+        try
+        {
+            var baseName=string.IsNullOrWhiteSpace(profile.FilePath)?"database":Path.GetFileNameWithoutExtension(profile.FilePath);
+            var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="备份 SQLite 数据库",SuggestedFileName=baseName+"-backup.db",DefaultExtension="db",FileTypeChoices=[new FilePickerFileType("SQLite 数据库"){Patterns=["*.db","*.sqlite","*.sqlite3"]}]});
+            if(file is null)return;
+            var dest=file.TryGetLocalPath()??file.Path.LocalPath;
+            if(string.IsNullOrWhiteSpace(dest))throw new InvalidOperationException("无法读取备份目标路径。");
+            var main=string.IsNullOrWhiteSpace(profile.FilePath)?"":Path.GetFullPath(profile.FilePath);
+            if(dest.Equals(main,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("备份文件不能与当前数据库文件相同。");
+            if(File.Exists(dest))
+            {
+                if(!await Confirm($"备份目标文件已存在：{dest}。覆盖吗？","覆盖备份文件"))return;
+                File.Delete(dest);
+            }
+            await _vm.BackupSqliteAsync(profile,dest);
+        }catch(Exception ex){_vm.Log("备份 SQLite 数据库失败："+ex.Message,"Error");}
+    }
+    private async Task ShowSqliteTextResultAsync(string title,string subtitle,string text)
+    {
+        var dialog=DialogUi.Dialog(title,780,520);dialog.CanResize=true;
+        var box=new TextBox{IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,FontFamily=new("Cascadia Code,Consolas,monospace"),Text=text,VerticalContentAlignment=VerticalAlignment.Top};
+        dialog.Content=DialogUi.Shell(title,subtitle,new Border{Padding=new Thickness(20),Child=box},DialogUi.Footer(null,DialogUi.Secondary("关闭",()=>dialog.Close(),88)));
+        await dialog.ShowDialog(this);
+    }
+    private async Task EditSqliteDefinitionAsync(ObjectNode node)
+    {
+        if(node.Object is not {} obj||_vm.Busy||_vm.IsClosed(node.Profile)){_vm.Log("请先打开连接并等待当前任务完成。");return;}
+        var profile=MenuProfile(node);
+        try
+        {
+            await using var provider=DbProviderFactory.Create(profile);
+            var current=await provider.DefinitionAsync(obj,CancellationToken.None);
+            if(string.IsNullOrWhiteSpace(current))throw new InvalidOperationException("未读取到对象定义。");
+            var dialog=DialogUi.Dialog("编辑"+obj.Kind+"定义 · "+obj.Name,900,640);dialog.CanResize=true;
+            var editor=new TextBox{Text=current,AcceptsReturn=true,TextWrapping=TextWrapping.NoWrap,FontFamily=new("Cascadia Code,Consolas,monospace"),Height=340,VerticalContentAlignment=VerticalAlignment.Top};
+            var preview=new TextBox{IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.NoWrap,FontFamily=new("Cascadia Code,Consolas,monospace"),FontSize=12,Height=120,VerticalContentAlignment=VerticalAlignment.Top};
+            var status=DialogUi.Status();
+            void Update(){try{preview.Text=DatabaseDdl.EditSqliteDefinition(provider,obj,editor.Text??"");DialogUi.Info(status,"修改定义后将在一个事务中删除并重建该对象。");}catch(Exception ex){preview.Text="";DialogUi.Error(status,ex.Message);}}
+            editor.TextChanged+=(_,_)=>Update();Update();
+            var apply=DialogUi.Primary("应用定义",()=>{},88);
+            apply.Click+=async(_,_)=>{
+                try{
+                    var sql=DatabaseDdl.EditSqliteDefinition(provider,obj,editor.Text??"");
+                    apply.IsEnabled=false;
+                    if(await _vm.ExecuteDdlAsync(profile,sql)){dialog.Close();await RefreshObjects(profile,obj.Database);_vm.Log($"{obj.Kind}定义已更新 · {obj.Name}");}
+                    else status.Text=_vm.Status;
+                }catch(Exception ex){DialogUi.Error(status,ex.Message);}
+                finally{apply.IsEnabled=true;}
+            };
+            var body=new Grid{RowDefinitions=new("Auto,*,Auto,Auto,*"),Margin=new Thickness(20,14)};
+            var editorLabel=new TextBlock{Text="对象定义",Classes={"sectionTitle"},Margin=new Thickness(0,0,0,6)};
+            body.Children.Add(editorLabel);Grid.SetRow(editor,1);body.Children.Add(editor);
+            var previewLabel=new TextBlock{Text="执行 SQL 预览",Classes={"sectionTitle"},Margin=new Thickness(0,10,0,6)};
+            Grid.SetRow(previewLabel,2);body.Children.Add(previewLabel);Grid.SetRow(preview,3);body.Children.Add(preview);
+            dialog.Content=DialogUi.Shell("编辑"+obj.Kind+"定义",profile.Name+" / "+obj,dialogContent(body),DialogUi.Footer(status,DialogUi.Secondary("取消",()=>dialog.Close(),88),apply));
+            await dialog.ShowDialog(this);
+        }catch(Exception ex){_vm.Log("编辑定义失败："+ex.Message,"Error");}
+    }
+    private static Control dialogContent(Control body)=>new Border{Child=body};
     private async Task RunTableMaintenanceAsync(ObjectNode node,DbObject table,string action)
     {
         if(!TryBeginTreeAction())return;
@@ -410,6 +503,17 @@ public sealed partial class MainWindow
         try{
             await using var provider=DbProviderFactory.Create(profile);
             var sql=DatabaseDdl.Maintenance(provider,profile.Kind,table,action)??throw new NotSupportedException("当前数据库不支持此维护操作。");
+            if(profile.Kind==DatabaseKind.SQLite && action is "integrity" or "quick_check")
+            {
+                var result=await provider.QueryAsync(sql,500,CancellationToken.None);
+                var lines=result.Rows.Select(r=>string.Join(" | ",r.Select(SqlTools.Display))).ToArray();
+                bool ok=lines.Length==1 && lines[0].Equals("ok",StringComparison.OrdinalIgnoreCase);
+                var title=action=="integrity"?"完整性检查":"快速检查";
+                var text=lines.Length==0?"（无结果）":string.Join(Environment.NewLine,lines);
+                _vm.Log(title+(ok?"通过":"发现问题")+" · "+table+(ok?"":" · 请查看检查结果"),ok?"Info":"Warn");
+                await ShowSqliteTextResultAsync(title+" · "+table,profile.Name+" / "+table,text);
+                return;
+            }
             if(await _vm.ExecuteDdlAsync(profile,sql))_vm.Log("表维护完成 · "+table);
         }catch(Exception ex){_vm.Log("表维护失败："+ex.Message,"Error");}
     }

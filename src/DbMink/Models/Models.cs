@@ -32,6 +32,7 @@ public sealed class ConnectionProfile
     public string Username { get; set; } = "root";
     public string Password { get; set; } = "";
     public string FilePath { get; set; } = "";
+    public List<string> AttachedFiles { get; set; } = [];
     public bool ReadOnly { get; set; }
     public bool ForeignKeys { get; set; } = true;
     public bool Ssl { get; set; }

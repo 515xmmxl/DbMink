@@ -58,11 +58,24 @@ public static class DatabaseDdl
     {
         if(kind==DatabaseKind.PostgreSQL)return action switch{ "vacuum"=>$"VACUUM {provider.Qualified(table)};", "analyze"=>$"ANALYZE {provider.Qualified(table)};", _=>null};
         if(kind==DatabaseKind.SqlServer)return action=="statistics"?$"UPDATE STATISTICS {provider.Qualified(table)};":null;
-        if(kind==DatabaseKind.SQLite)return action switch{"vacuum"=>"VACUUM;","analyze"=>$"ANALYZE {provider.Qualified(table)};",_=>null};
+        if(kind==DatabaseKind.SQLite)return action switch{"vacuum"=>"VACUUM;","analyze"=>$"ANALYZE {provider.Qualified(table)};","integrity"=>"PRAGMA integrity_check;","quick_check"=>"PRAGMA quick_check;","reindex"=>$"REINDEX {provider.Qualified(table)};",_=>null};
         if(kind!=DatabaseKind.MySQL)return null;
         var keyword=action switch{ "analyze"=>"ANALYZE", "check"=>"CHECK", "optimize"=>"OPTIMIZE", "repair"=>"REPAIR", _=>throw new ArgumentException("未知的表维护操作。")};
         return $"{keyword} TABLE {provider.Qualified(table)};";
     }
+    public static string EditSqliteDefinition(IDbProvider provider,DbObject obj,string definition)
+    {
+        var text=(definition??"").Trim();
+        if(text.Length==0)throw new ArgumentException("请填写对象定义。");
+        string expected=obj.Kind switch{"视图"=>@"^CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?VIEW\b","触发器"=>@"^CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER\b","索引"=>@"^CREATE\s+(?:UNIQUE\s+)?INDEX\b",_=>throw new NotSupportedException("仅支持编辑 SQLite 视图、触发器与索引定义。")};
+        if(!System.Text.RegularExpressions.Regex.IsMatch(text,expected,System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.Singleline))
+            throw new ArgumentException("定义必须以对应的 CREATE "+obj.Kind+" 语句开头。");
+        if(text.IndexOf('\0')>=0)throw new ArgumentException("对象定义不能包含空字符。");
+        string drop=obj.Kind switch{"视图"=>"DROP VIEW IF EXISTS ","触发器"=>"DROP TRIGGER IF EXISTS ","索引"=>"DROP INDEX IF EXISTS ","_"=>""};
+        var body=text.TrimEnd().TrimEnd(';');
+        return $"BEGIN TRANSACTION;\n{drop}{provider.Qualified(obj)};\n{body};\nCOMMIT;";
+    }
+
     private static string Identifier(string? value)
     {
         if(string.IsNullOrWhiteSpace(value)||!value.All(c=>char.IsLetterOrDigit(c)||c=='_'))throw new ArgumentException("字符集与排序规则只能包含字母、数字和下划线。");

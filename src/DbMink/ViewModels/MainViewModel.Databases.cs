@@ -115,4 +115,53 @@ public sealed partial class MainViewModel
         foreach(var tab in Tabs.Where(t=>t.Connection?.Id==profile.Id&&t.Table is {} obj&&obj.Database==table.Database&&obj.Schema==table.Schema&&obj.Name==table.Name)){tab.ClearBrowseState();tab.Result=null;tab.ResultSets=[];}
         ResultChanged?.Invoke(Tab?.Result);
     }
+    public async Task<bool> AttachSqliteFilesAsync(ConnectionProfile profile,IReadOnlyList<string> paths)
+    {
+        var added=new List<string>();
+        var main=string.IsNullOrWhiteSpace(profile.FilePath)?"":Path.GetFullPath(profile.FilePath);
+        var existing=(profile.AttachedFiles??[]).Select(p=>{try{return Path.GetFullPath(p);}catch{return p;}})
+            .Append(main).Where(p=>p.Length>0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool success=false;
+        await Guard(async _=>{
+            foreach(var raw in paths){
+                string full;try{full=Path.GetFullPath(raw);}catch{continue;}
+                if(!File.Exists(full))throw new InvalidOperationException("附加数据库文件不存在："+full);
+                if(existing.Add(full)){profile.AttachedFiles.Add(full);added.Add(full);}
+            }
+            if(added.Count==0)throw new InvalidOperationException("所选文件已附加或与当前数据库相同。");
+            await Store.SaveConnectionsAsync(Connections);
+            RebuildTree();
+            success=true;
+            Log($"已附加 {added.Count} 个 SQLite 数据库："+string.Join("、",added.Select(Path.GetFileName)));
+        });
+        return success;
+    }
+
+    public async Task<bool> DetachSqliteDatabaseAsync(ConnectionProfile profile,string database)
+    {
+        var match=SqliteProvider.AttachedAliases(profile).FirstOrDefault(a=>a.Alias.Equals(database,StringComparison.OrdinalIgnoreCase));
+        if(match.Alias.Length==0)return false;
+        bool success=false;
+        await Guard(async _=>{
+            profile.AttachedFiles.RemoveAll(p=>{try{return Path.GetFullPath(p).Equals(match.Path,StringComparison.OrdinalIgnoreCase);}catch{return false;}});
+            if(_selectedDatabases.TryGetValue(profile.Id,out var selected) && selected.Equals(database,StringComparison.OrdinalIgnoreCase))
+                _selectedDatabases[profile.Id]=SqliteProvider.LogicalDatabase(profile);
+            await Store.SaveConnectionsAsync(Connections);
+            RebuildTree();
+            success=true;
+            Log("已卸载附加数据库 · "+match.Alias);
+        });
+        return success;
+    }
+
+    public Task<bool> BackupSqliteAsync(ConnectionProfile profile,string destination)
+    {
+        return Run();
+        async Task<bool> Run(){bool success=false;await Guard(async ct=>{
+            EnsureConnected(profile);await using var provider=_createProvider(profile);
+            if(provider is not SqliteProvider sqlite)throw new InvalidOperationException("仅 SQLite 连接支持此备份操作。");
+            await sqlite.BackupToAsync(destination,ct);
+            Connected(profile);success=true;Log("SQLite 数据库备份完成 · "+Path.GetFileName(destination));
+        });return success;}
+    }
 }

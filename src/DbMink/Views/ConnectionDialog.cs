@@ -20,6 +20,7 @@ public sealed class ConnectionDialog : Window
     private readonly bool _favorite;
     private readonly string _color;
     private readonly TextBox _filePath=new(){Watermark="SQLite 数据库文件路径，例如 C:/data/app.db"};
+    private readonly List<string> _attachedFiles;
     private readonly CheckBox _readOnly=new(){Content="只读模式（禁止写入与结构变更）"};
     private readonly CheckBox _foreignKeys=new(){Content="启用外键约束（PRAGMA foreign_keys = ON）"};
     private readonly CheckBox _ssh=new(){Content="通过 SSH 隧道连接"};
@@ -39,6 +40,7 @@ public sealed class ConnectionDialog : Window
         var p=original ?? new ConnectionProfile(); _id=p.Id;_legacyGroup=p.Group;_favorite=p.Favorite;_color=p.Color;
         _name.Text=p.Name;_host.Text=p.Host;_port.Text=p.Port.ToString();_database.Text=p.Database;_username.Text=p.Username;_password.Text=p.Password;_timeout.Text=p.Timeout.ToString();_timezone.Text=p.Timezone;
         _filePath.Text=p.FilePath;_readOnly.IsChecked=p.ReadOnly;_foreignKeys.IsChecked=p.ForeignKeys;
+        _attachedFiles=(p.AttachedFiles??[]).ToList();
         _kind.SelectedItem=p.Kind; _ssl.IsChecked=p.Ssl;
         // MySQL 8 默认 caching_sha2_password：不启用 TLS 时必须允许获取 RSA 公钥，否则新连接直接认证失败。
         _publicKey.IsChecked=original is null||p.AllowPublicKeyRetrieval; _integrated.IsChecked=p.IntegratedSecurity;
@@ -184,7 +186,7 @@ public sealed class ConnectionDialog : Window
                 SqliteProvider.CreateEmptyFile(path);
             }
             return new ConnectionProfile{Id=_id,Name=_name.Text.Trim(),Group=_legacyGroup,Kind=DatabaseKind.SQLite,Host="localhost",Port=0,
-                Database=Path.GetFileName(path),FilePath=path,ReadOnly=readOnly,ForeignKeys=_foreignKeys.IsChecked!=false,
+                Database=Path.GetFileName(path),FilePath=path,AttachedFiles=[.. _attachedFiles],ReadOnly=readOnly,ForeignKeys=_foreignKeys.IsChecked!=false,
                 Timeout=timeout,MinimumPoolSize=0,MaximumPoolSize=100,UsePooling=false,Ssh=new(){Enabled=false},Favorite=_favorite,Color=_color};
         }
         if(string.IsNullOrWhiteSpace(_host.Text)) throw new InvalidOperationException("请填写连接名称和主机地址。");
