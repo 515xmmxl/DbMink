@@ -16,7 +16,7 @@ internal static class FilterChecks
     public static void CheckDialect(IDbProvider provider,DatabaseKind kind,Action<bool,string> check)
     {
         ColumnInfo[] columns=[new("order","int",false,true,"",""),new("客户","varchar(64)",true,false,"","")];
-        string Sql(bool any,params FilterClause[] clauses)=>new TableFilter(any,clauses).Build(provider,kind,columns);
+        string Sql(bool any,params FilterClause[] clauses)=>new TableFilter(clauses.Select((c,i)=>i==0||!any?c:c with{Join=FilterJoin.Or}).ToArray()).Build(provider,kind,columns);
         var id=provider.Quote("order");
         var name=provider.Quote("客户");
         var value="O'Brien; -- /* 你好";
@@ -47,7 +47,6 @@ internal static class FilterChecks
         TextBox End(int i)=>Row(i).FindControl<TextBox>("FilterEnd")!;
         void Choose(int i,string label)=>Op(i).SelectedItem=Op(i).Items.Cast<object>().Single(o=>o.ToString()==label);
         var raw=window.FindControl<TextBox>("WhereFilter")!;
-        var match=window.FindControl<ComboBox>("FilterLogic")!;
         var filterEditor=window.FindControl<Grid>("FilterEditor")!;
         check(!filterEditor.IsVisible && window.FindControl<Border>("PaginationBar")!.IsVisible,"filter panel starts collapsed above the grid while pagination stays visible below");
         check(!raw.IsVisible && Field(0).ItemCount==4 && Field(0).SelectedIndex==-1,"table opens with a field picker populated from its metadata");
@@ -62,8 +61,9 @@ internal static class FilterChecks
         click("AddFilterButton");
         Field(1).SelectedItem="id";
         Choose(1,"介于");Value(1).Text="0";End(1).Text="49";pump();
-        check(match.IsVisible && End(1).IsVisible && !Op(1).Items.Cast<object>().Any(o=>o.ToString()=="包含"),
-            "multiple rows show the conjunction and a numeric range uses two inputs");
+        check(Row(1).FindControl<ComboBox>("JoinSelector")!.IsVisible && !Row(0).FindControl<ComboBox>("JoinSelector")!.IsVisible
+                && End(1).IsVisible && !Op(1).Items.Cast<object>().Any(o=>o.ToString()=="包含"),
+            "multiple rows show the per-row conjunction and a numeric range uses two inputs");
         End(1).Focus();window.KeyPress(Key.Enter,RawInputModifiers.None,PhysicalKey.None,null);pump();
         check(tab.Filter=="\"name\" LIKE E'%row%' ESCAPE '!' AND \"id\" BETWEEN 0 AND 49" && tab.Sql.Contains(" WHERE "+tab.Filter+" ORDER BY ") && tab.Page==0,
             "Enter applies all conditions on the server before sorting and pagination");
@@ -80,10 +80,10 @@ internal static class FilterChecks
         if(Environment.GetEnvironmentVariable("DBMINK_FILTER_COMPACT") is {Length:>0} compact){
             using var frame=window.CaptureRenderedFrame();frame!.Save(compact);
         }
-        check(Value(1).Bounds.Width>=55 && End(1).Bounds.Width>=55 && Field(1).Bounds.Width>=85 && match.Bounds.Width>=100,
+        check(Value(1).Bounds.Width>=55 && End(1).Bounds.Width>=55 && Field(1).Bounds.Width>=85 && Row(1).FindControl<ComboBox>("JoinSelector")!.Bounds.Width>=40,
             "range filter stays usable alongside pagination in compact mode");
         sidebar.Width=originalSide;window.Width=originalWidth;pump();
-        match.SelectedIndex=1;
+        Row(1).FindControl<ComboBox>("JoinSelector")!.SelectedIndex=1;
         Choose(1,"IS NULL");
         Value(0).Text="O'Brien;--";
         click("ApplyFilterButton");
@@ -94,7 +94,7 @@ internal static class FilterChecks
         click("NextPageButton");
         check(tab.Page==1 && tab.Filter==applied && Value(0).Text=="draft","page change reuses the applied filter without destroying the draft");
         vm.Tab=other;pump();vm.Tab=tab;pump();
-        check(panel.Children.Count==2 && Value(0).Text=="draft" && match.SelectedIndex==1 && !Value(1).IsVisible,
+        check(panel.Children.Count==2 && Value(0).Text=="draft" && Row(1).FindControl<ComboBox>("JoinSelector")!.SelectedIndex==1 && !Value(1).IsVisible,
             "switching tabs restores unapplied filter rows and their operators");
         var previous=tab.Result;
         Choose(1,"介于");End(1).Text="";
@@ -102,7 +102,7 @@ internal static class FilterChecks
         check(tab.Result==previous && tab.Filter==applied && tab.Page==1 && End(1).Text=="" && vm.Status.Contains("筛选值"),
             "invalid range keeps the last result and allows correction");
         Row(1).FindControl<Button>("RemoveCondition")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));pump();
-        check(panel.Children.Count==1 && !match.IsVisible,"removing a condition returns to a single-row filter");
+        check(panel.Children.Count==1 && !Row(0).FindControl<ComboBox>("JoinSelector")!.IsVisible,"removing a condition returns to a single-row filter");
         click("FilterModeButton");
         check(raw.IsVisible && raw.Text=="\"name\" LIKE E'%draft%' ESCAPE '!'","SQL mode previews the current structured conditions");
         raw.Text="tenant = 3";click("ApplyFilterButton");

@@ -135,6 +135,37 @@ public sealed partial class MainViewModel
         if(!IsCurrent(category,state,generation))return;
         category.TotalCount=total;
     }
+    public async Task<ObjectNode?> LocateTableNodeAsync(ConnectionProfile profile,DbObject table)
+    {
+        var connection=Nodes.FirstOrDefault(n=>n.IsConnection&&n.Profile.Id==profile.Id);
+        if(connection is null)return null;
+        if(!connection.Loaded)await ExpandAsync(connection);
+        var database=connection.Children.FirstOrDefault(n=>n.IsDatabase&&string.Equals(n.Database,table.Database,StringComparison.Ordinal))
+            ??connection.Children.FirstOrDefault(n=>n.IsDatabase&&string.Equals(n.Database,table.Database,StringComparison.OrdinalIgnoreCase));
+        if(database is null)return null;
+        if(!database.Loaded)await ExpandAsync(database);
+        var parentStable=table.Parent??"";
+        foreach(var category in database.Children.ToArray())
+        {
+            if(category.Object is not null)continue;
+            if(category.IsLazyCategory)
+            {
+                if(!category.Loaded)await EnsureLazyCategoryAsync(category);
+                var found=FindCategoryObject(category,table.Name);
+                if(found is not null)return found;
+                // 目标不在已加载分页里时按排名定位，仅对表所属分类（普通表 / 对应超级表的子表）尝试
+                if((category.ParentStable??"")==parentStable)
+                {
+                    var located=await LocateSubtableAsync(category,table);
+                    if(located is not null)return located;
+                }
+                continue;
+            }
+            var match=category.Children.FirstOrDefault(n=>n.Object is {} obj&&(Equals(obj,table)||obj.Name==table.Name));
+            if(match is not null)return match;
+        }
+        return null;
+    }
     public async Task<ObjectNode?> LocateSubtableAsync(ObjectNode category,DbObject target)
     {
         if(category is not {IsLazyCategory:true})return null;

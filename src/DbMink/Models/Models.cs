@@ -79,12 +79,23 @@ public sealed class QueryTab : Observable
     public Guid? SavedQueryId { get => _savedQueryId; set { if (Set(ref _savedQueryId, value)) { Changed(nameof(IsSavedQueryTab)); Changed(nameof(TypeLabel)); } } }
     public bool? EditorVisible { get; set; }
     private ConnectionProfile? _connection;
-    public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value))Changed(nameof(ContextLabel));} }
+    public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value)){Changed(nameof(ContextLabel));Changed(nameof(DatabaseLabel));Changed(nameof(HasDatabaseLabel));}} }
     private string _schema="";
     public string Schema { get=>_schema; set{if(Set(ref _schema,value))Changed(nameof(ContextLabel));} }
     public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}"+(string.IsNullOrWhiteSpace(Schema)?"":" / "+Schema);
+    // 表标签在标题后用浅色小字显示库名，便于区分不同库的同名表
+    public string DatabaseLabel
+    {
+        get
+        {
+            if(!IsTableTab)return "";
+            var database=string.IsNullOrWhiteSpace(Table?.Database)?Connection?.Database:Table!.Database;
+            return string.IsNullOrWhiteSpace(database)?"":"/ "+database;
+        }
+    }
+    public bool HasDatabaseLabel=>DatabaseLabel.Length>0;
     private DbObject? _table;
-    public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));Changed(nameof(IsSavedQueryTab));Changed(nameof(TypeLabel));}} }
+    public DbObject? Table { get=>_table; set{if(Set(ref _table,value)){Changed(nameof(IsTableTab));Changed(nameof(IsQueryTab));Changed(nameof(IsSavedQueryTab));Changed(nameof(TypeLabel));Changed(nameof(DatabaseLabel));Changed(nameof(HasDatabaseLabel));}} }
     public bool IsCatalogTab { get; init; }
     public DbObject? StructureObject { get; init; }
     public bool IsStructureTab => StructureObject is not null;

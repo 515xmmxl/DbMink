@@ -26,7 +26,8 @@ public sealed partial class FilterRow : UserControl
     private DatabaseKind _kind;
     private ColumnInfo? Selected=>_columns.ElementAtOrDefault(FilterField.SelectedIndex);
     private FilterOp Operation=>(FilterOperator.SelectedItem as Choice)?.Op??FilterOp.Equal;
-    public FilterClause Clause=>new(Selected?.Name??"",Operation,FilterValue.Text??"",FilterEnd.Text??"");
+    private FilterJoin Join=>JoinSelector.SelectedIndex==1?FilterJoin.Or:FilterJoin.And;
+    public FilterClause Clause=>new(Selected?.Name??"",Operation,FilterValue.Text??"",FilterEnd.Text??"",FilterEnabled.IsChecked==true,Join);
     public event Action? Changed;
     public event Action<FilterRow>? Remove;
 
@@ -37,6 +38,8 @@ public sealed partial class FilterRow : UserControl
         FilterOperator.SelectionChanged+=(_,_)=>UpdateInputs();
         FilterValue.TextChanging+=(_,_)=>Changed?.Invoke();
         FilterEnd.TextChanging+=(_,_)=>Changed?.Invoke();
+        FilterEnabled.IsCheckedChanged+=(_,_)=>Changed?.Invoke();
+        JoinSelector.SelectionChanged+=(_,_)=>Changed?.Invoke();
         RemoveCondition.Click+=(_,_)=>Remove?.Invoke(this);
     }
     public void Configure(IReadOnlyList<ColumnInfo> columns,DatabaseKind kind,FilterClause? clause)
@@ -48,6 +51,8 @@ public sealed partial class FilterRow : UserControl
         UpdateOperators(clause?.Operation??FilterOp.Equal);
         FilterValue.Text=clause?.Value??"";
         FilterEnd.Text=clause?.End??"";
+        FilterEnabled.IsChecked=clause?.Enabled??true;
+        JoinSelector.SelectedIndex=clause?.Join==FilterJoin.Or?1:0;
     }
     private void UpdateOperators(FilterOp previous)
     {
@@ -85,4 +90,5 @@ public sealed partial class FilterRow : UserControl
         else FilterOperator.Focus();
     }
     public void ShowRemove(bool visible)=>RemoveCondition.IsVisible=visible;
+    public void ShowJoin(bool visible)=>JoinSelector.IsVisible=visible;
 }

@@ -76,9 +76,17 @@ public sealed partial class MainWindow
     private TableEditSession? _shownEdits;
     private void ObserveEditSession(TableEditSession? session)
     {
-        if(_shownEdits is not null){_shownEdits.Changed-=UpdateEditControls;_shownEdits.Changed-=UpdateResultCount;}
+        if(_shownEdits is not null){_shownEdits.Changed-=UpdateEditControls;_shownEdits.Changed-=UpdateResultCount;_shownEdits.RowsChanged-=RefreshEditedRows;}
         _shownEdits=session;
-        if(_shownEdits is not null){_shownEdits.Changed+=UpdateEditControls;_shownEdits.Changed+=UpdateResultCount;}
+        if(_shownEdits is not null){_shownEdits.Changed+=UpdateEditControls;_shownEdits.Changed+=UpdateResultCount;_shownEdits.RowsChanged+=RefreshEditedRows;}
+    }
+    // 批量暂存改值后立即刷新受影响行的可见文本，不依赖 DataView.ListChanged 的索引映射
+    private void RefreshEditedRows(IReadOnlyList<DataRow> rows)
+    {
+        if(_resultRows is null || rows.Count==0)return;
+        var changed=new HashSet<DataRow>(rows);
+        foreach(var item in _resultRows)
+            if(changed.Contains(item.Row))item.Refresh();
     }
     private void UpdateEditControls()
     {

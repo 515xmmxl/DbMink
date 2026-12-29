@@ -45,7 +45,8 @@ internal sealed class ResultTextColumn : DataGridTextColumn
         var textBox=(TextBox)base.GenerateEditingElementDirect(cell,dataItem);
         // 去掉 Fluent TextBox 自带的最小高度、圆角和边框，让编辑框铺满整个单元格
         textBox.MinHeight=0;
-        textBox.Padding=new Thickness(18,0);
+        // 只保留极小的文本内边距，避免输入文字贴住单元格边线
+        textBox.Padding=new Thickness(4,0);
         textBox.Margin=new Thickness(0);
         textBox.BorderThickness=new Thickness(0);
         textBox.CornerRadius=new CornerRadius(0);

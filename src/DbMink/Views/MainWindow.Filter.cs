@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(FilterTableButton,ShortcutTip(expanded?"收起整表筛选":"展开 / 收起整表筛选","data.filter"));
         UpdateFilterSummary();
     }
-    private TableFilter ReadConditions()=>new(FilterLogic.SelectedIndex==1,FilterRows.Children.OfType<FilterRow>().Select(r=>r.Clause).ToArray());
+    private TableFilter ReadConditions()=>new(FilterRows.Children.OfType<FilterRow>().Select(r=>r.Clause).ToArray());
 
     private void SyncTableFilter(QueryTab? tab)
     {
@@ -57,7 +57,6 @@ public sealed partial class MainWindow
         try{
             FilterRows.Children.Clear();
             var conditions=draft?.Conditions??tab.AppliedFilter;
-            FilterLogic.SelectedIndex=conditions?.MatchAny==true?1:0;
             if(conditions is {Clauses.Count:>0}){
                 foreach(var clause in conditions.Clauses)CreateFilterRow(clause);
             }else if(tab.TableColumns is {Count:>0})CreateFilterRow();
@@ -117,7 +116,6 @@ public sealed partial class MainWindow
         FilterRows.Children.Remove(row);
         UpdateFilterSummary();
     }
-    private void FilterLogicChanged(object? sender,SelectionChangedEventArgs e)=>UpdateFilterSummary();
     private void SetSqlMode(bool sql)
     {
         WhereFilter.IsVisible=sql;
@@ -141,25 +139,28 @@ public sealed partial class MainWindow
     }
     private void UpdateFilterSummary()
     {
-        if(_loadingFilter||FilterLogic is null||FilterRows is null||FilterSummary is null||ToolbarFilterSummary is null)return;
+        if(_loadingFilter||FilterRows is null||FilterSummary is null||ToolbarFilterSummary is null)return;
         ToolbarFilterSummary.IsVisible=!_filterExpanded&&_filterOwner is not null&&!ConnectionBar.Classes.Contains("toolbarNarrow");
         if(_filterOwner is {} summaryTab)
         {
-            bool hasFilter=summaryTab.AppliedFilter is {Clauses.Count:>0}||summaryTab.Filter.Length>0;
+            int appliedCount=summaryTab.AppliedFilter?.Clauses.Count(c=>c.Enabled)??0;
+            bool hasFilter=appliedCount>0||summaryTab.Filter.Length>0;
             FilterTableButton.Classes.Set("active",_filterExpanded||hasFilter);
-            ToolbarFilterSummary.Text=summaryTab.AppliedFilter is {Clauses.Count:>0} f?$"{f.Clauses.Count} 条条件":summaryTab.Filter.Length>0?"SQL 条件":"";
+            ToolbarFilterSummary.Text=appliedCount>0?$"{appliedCount} 条条件":summaryTab.Filter.Length>0?"SQL 条件":"";
             ToolbarFilterSummary.Classes.Set("filtered",hasFilter);
             ToolTip.SetTip(ToolbarFilterSummary,summaryTab.Filter.Length>0?$"当前整表筛选（{summaryTab.Filter}）":"当前未启用整表筛选");
         }
         if(_filterOwner is not {} tab)return;
-        bool many=FilterRows.Children.Count>1;
-        FilterLogic.IsVisible=many && !WhereFilter.IsVisible;
-        foreach(var row in FilterRows.Children.OfType<FilterRow>())row.ShowRemove(many);
+        var rows=FilterRows.Children.OfType<FilterRow>().ToArray();
+        bool many=rows.Length>1;
+        // 第一条条件没有前置连接符；其余行在行尾选择与上一条的 AND/OR 关系
+        for(int i=0;i<rows.Length;i++){rows[i].ShowRemove(many);rows[i].ShowJoin(i>0);}
         var conditions=ReadConditions();
         bool changed=WhereFilter.IsVisible ? (WhereFilter.Text??"").Trim()!=tab.Filter
-            : tab.AppliedFilter is {} applied ? !applied.Clauses.SequenceEqual(conditions.Clauses) || (many && applied.MatchAny!=conditions.MatchAny)
+            : tab.AppliedFilter is {} applied ? !applied.Clauses.SequenceEqual(conditions.Clauses)
             : tab.Filter.Length>0 || many || conditions.Clauses.Any(c=>c.Column.Length>0 || c.Value.Length>0);
-        var status=tab.AppliedFilter is {} filter?$"已应用 {filter.Clauses.Count} 条条件":tab.Filter.Length>0?"已应用 SQL 条件":"未筛选";
+        int statusCount=tab.AppliedFilter?.Clauses.Count(c=>c.Enabled)??0;
+        var status=statusCount>0?$"已应用 {statusCount} 条条件":tab.Filter.Length>0?"已应用 SQL 条件":"未筛选";
         FilterSummary.Classes.Remove("error");
         FilterSummary.Text=changed?"待应用 · "+status:status;
         ToolTip.SetTip(FilterSummary,tab.Filter.Length>0?tab.Filter:"应用后在数据库中筛选整张表");

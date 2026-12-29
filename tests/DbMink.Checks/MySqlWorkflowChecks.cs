@@ -71,7 +71,7 @@ internal static class MySqlWorkflowChecks
         for(int i=0;i<15000;i++)large.Feed("SET @n = @n + 1; -- //");
         check(large.Feed("END//").Single().Sql.EndsWith("END"),"long MySQL routine stays intact across 15000 lines");
         await using var db=DbProviderFactory.Create(new(){Kind=kind});
-        check(new TableFilter(false,[new("tenant_code",FilterOp.Equal,"000004")]).Build(db,kind,[new("tenant_code","varchar(32)",true,false,"","")])
+        check(new TableFilter([new("tenant_code",FilterOp.Equal,"000004")]).Build(db,kind,[new("tenant_code","varchar(32)",true,false,"","")])
             =="`tenant_code` = '000004'","MySQL equality preserves leading zeros with a coercible UTF8 literal");
         check(DataValues.Literal("全矿井AI视频分析平台",kind)=="'全矿井AI视频分析平台'"
             && DataValues.Literal("O'Brien",kind)=="'O''Brien'"
@@ -89,7 +89,7 @@ internal static class MySqlWorkflowChecks
         await db.QueryAsync("INSERT INTO example (tenant_code) VALUES ('000004'), ('4'), ('中文%_')",1,ct);
         var columns=await db.ColumnsAsync(table,ct);
         foreach(var (op,value) in new[]{(FilterOp.Equal,"000004"),(FilterOp.Contains,"中文%_"),(FilterOp.In,"000004,000009")}){
-            var where=new TableFilter(false,[new("tenant_code",op,value)]).Build(db,kind,columns);
+            var where=new TableFilter([new("tenant_code",op,value)]).Build(db,kind,columns);
             var result=await db.QueryAsync(db.BuildBrowse(table,columns,where,0,20).Sql,20,ct);
             if(result.Rows.Count!=1 || result.Rows[0][1]?.ToString()!=value.Split(',')[0])throw new Exception("filter mismatch "+op);
         }

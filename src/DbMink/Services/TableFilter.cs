@@ -10,9 +10,14 @@ public enum FilterOp
     In, NotIn, IsNull, IsNotNull, Empty, NotEmpty
 }
 
-public sealed record FilterClause(string Column,FilterOp Operation,string Value="",string End="");
+public enum FilterJoin
+{
+    And, Or
+}
 
-public sealed record TableFilter(bool MatchAny,IReadOnlyList<FilterClause> Clauses)
+public sealed record FilterClause(string Column,FilterOp Operation,string Value="",string End="",bool Enabled=true,FilterJoin Join=FilterJoin.And);
+
+public sealed record TableFilter(IReadOnlyList<FilterClause> Clauses)
 {
     public static bool NeedsValue(FilterOp op)=>op is not (FilterOp.IsNull or FilterOp.IsNotNull or FilterOp.Empty or FilterOp.NotEmpty);
     public static bool IsRange(FilterOp op)=>op is FilterOp.Between or FilterOp.NotBetween;
@@ -26,8 +31,11 @@ public sealed record TableFilter(bool MatchAny,IReadOnlyList<FilterClause> Claus
     public string Build(IDbProvider provider,DatabaseKind kind,IReadOnlyList<ColumnInfo> columns)
     {
         if(Clauses.Count==0)throw new ArgumentException("请添加筛选条件。");
-        var parts=new List<string>();
-        foreach(var clause in Clauses){
+        // 只拼接勾选启用的条件；全部未勾选时等同于不带 WHERE 条件
+        var enabled=Clauses.Where(c=>c.Enabled).ToArray();
+        if(enabled.Length==0)return "";
+        var parts=new List<(string Sql,FilterJoin Join)>();
+        foreach(var clause in enabled){
             var column=columns.FirstOrDefault(c=>c.Name==clause.Column)
                 ??throw new ArgumentException($"第 {parts.Count+1} 条条件需要选择有效字段。");
             string name=provider.Quote(column.Name);
@@ -76,8 +84,15 @@ public sealed record TableFilter(bool MatchAny,IReadOnlyList<FilterClause> Claus
                 FilterOp.NotEmpty=>"<> ''",
                 _=>throw new ArgumentException("请选择有效的表达式。")
             };
-            parts.Add(name+" "+expression);
+            parts.Add((name+" "+expression,clause.Join));
         }
-        return string.Join(MatchAny?" OR ":" AND ",parts);
+        if(parts.Count==1)return parts[0].Sql;
+        // 全 AND 或全 OR 保持简洁写法；混合逻辑按界面顺序从左到右结合并显式加括号，避免 SQL 中 AND 优先于 OR 造成歧义
+        if(parts.Skip(1).All(p=>p.Join==FilterJoin.And))return string.Join(" AND ",parts.Select(p=>p.Sql));
+        if(parts.Skip(1).All(p=>p.Join==FilterJoin.Or))return string.Join(" OR ",parts.Select(p=>p.Sql));
+        var combined=parts[0].Sql;
+        for(int i=1;i<parts.Count;i++)
+            combined=$"({combined}{(parts[i].Join==FilterJoin.Or?" OR ":" AND ")}{parts[i].Sql})";
+        return combined;
     }
 }

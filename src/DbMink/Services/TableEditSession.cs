@@ -17,6 +17,8 @@ public sealed class TableEditSession
     public DatabaseKind Kind { get; }
     public bool CommitUncertain { get; set; }
     public event Action? Changed;
+    // 批量暂存改值后显式通知受影响的行，避免界面只依赖 DataView.ListChanged 的索引映射
+    public event Action<IReadOnlyList<DataRow>>? RowsChanged;
     private readonly bool[] _editable;
     private bool _batching;
     private void NotifyChange(){if(!_batching)Changed?.Invoke();}
@@ -86,6 +88,7 @@ public sealed class TableEditSession
                 else{_explicitNulls.Remove((row,column));row[column]=value;}
             }
         }finally{_batching=false;Data.EndLoadData();NotifyChange();}
+        RowsChanged?.Invoke(planned.Select(p=>p.Row).Distinct().ToArray());
     }
     public EditBatchResult SetValues(IReadOnlyList<CellEditInput> cells)
     {
@@ -171,6 +174,7 @@ public sealed class TableEditSession
         EnsureWritable();if(!CanEditColumn(column))throw new InvalidOperationException("自动生成或二进制字段不可编辑。");
         if(!Columns[column].Nullable)throw new InvalidOperationException("该字段不允许 NULL。");
         _explicitNulls.Add((row,column));row[column]=DBNull.Value;
+        RowsChanged?.Invoke([row]);
     }
     public void Revert()
     {

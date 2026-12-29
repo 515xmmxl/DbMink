@@ -79,6 +79,9 @@ public sealed partial class MainWindow : Window
             if(node.IsDatabase)node.IsOpen=true;
         });
         Closed+=(_,_)=>expansion.Dispose();
+        // ListBoxItem 会把 PointerPressed 标记为已处理，必须用 Tunnel + handledEventsToo 才能启动标签拖拽
+        QueryTabs.AddHandler(PointerPressedEvent,TabsPointerPressed,RoutingStrategies.Tunnel,handledEventsToo:true);
+        QueryTabs.AddHandler(PointerMovedEvent,TabsPointerMoved,RoutingStrategies.Tunnel,handledEventsToo:true);
         QueryTabs.AddHandler(DragDrop.DragOverEvent,TabsDragOver);
         QueryTabs.AddHandler(DragDrop.DropEvent,TabsDrop);
         var heartbeat=new Avalonia.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(60)};
@@ -778,8 +781,35 @@ public sealed partial class MainWindow : Window
     {e.DragEffects=e.Data.Contains("DbMink.Tab") ? DragDropEffects.Move : DragDropEffects.None;e.Handled=true;}
     private void TabsDrop(object? sender,DragEventArgs e)
     {
-        if(e.Data.Get("DbMink.Tab") is int from && from>=0 && from<_vm.Tabs.Count && ItemAt<QueryTab>(e.Source) is {} target){var tab=_vm.Tabs[from];var to=_vm.Tabs.IndexOf(target);_vm.Tabs.Move(from,to);_vm.Tab=tab;}
+        if(e.Data.Get("DbMink.Tab") is int from && from>=0 && from<_vm.Tabs.Count)
+        {
+            int to=TabsDropIndex(from,e.GetPosition(QueryTabs).X);
+            if(to>=0 && to!=from)
+            {
+                var tab=_vm.Tabs[from];
+                _vm.Tabs.Move(from,to);
+                _vm.Tab=tab;
+            }
+        }
         e.Handled=true;
+    }
+    // 按指针位置计算落点：落在哪个标签前半区就插到它前面，落在末尾空白处则放到最后
+    private int TabsDropIndex(int from,double pointerX)
+    {
+        var items=new List<(int Index,double Center)>();
+        foreach(var container in QueryTabs.GetVisualDescendants().OfType<ListBoxItem>())
+        {
+            if(container.DataContext is not QueryTab tab)continue;
+            int index=_vm.Tabs.IndexOf(tab);
+            var origin=container.TranslatePoint(new Point(0,0),QueryTabs);
+            if(index<0||origin is null)continue;
+            items.Add((index,origin.Value.X+container.Bounds.Width/2));
+        }
+        if(items.Count==0)return -1;
+        int to=0;
+        foreach(var item in items)
+            if(item.Index!=from && pointerX>item.Center)to++;
+        return Math.Min(to,_vm.Tabs.Count-1);
     }
     private static double Distance(Point a,Point b)=>Math.Abs(a.X-b.X)+Math.Abs(a.Y-b.Y);
     private async void ShowHistory(object? sender,RoutedEventArgs e)
