@@ -19,16 +19,16 @@ internal static class RedisChecks
 
     public static void RunStage1Pure(Action<bool, string> check)
     {
-        check((int)DatabaseKind.Redis == 4 && DatabaseKindExtensions.SqlKinds.Length == 4 && !DatabaseKindExtensions.SqlKinds.Contains(DatabaseKind.Redis),
+        check((int)DatabaseKind.Redis == 4 && DatabaseKindExtensions.SqlKinds.Length == 5 && !DatabaseKindExtensions.SqlKinds.Contains(DatabaseKind.Redis) && DatabaseKindExtensions.SqlKinds.Contains(DatabaseKind.SQLite),
             "Redis enum appended at 4 without shifting SQL kinds");
         check(DatabaseKind.Redis.DisplayName() == "Redis" && DatabaseKind.Redis.BadgeLetter() == "R" && DatabaseKind.Redis.DefaultColor() == "#DC382D",
             "Redis display name badge letter and default color are distinct");
         var allKinds = Enum.GetValues<DatabaseKind>();
-        check(allKinds.Length == 5
-            && allKinds.Select(k => k.DisplayName()).Distinct().Count() == 5
-            && allKinds.Select(k => k.BadgeLetter()).Distinct().Count() == 5
-            && allKinds.Select(k => k.DefaultColor()).Distinct().Count() == 5,
-            "all five database kinds have unique display names badge letters and colors");
+        check(allKinds.Length == 6
+            && allKinds.Select(k => k.DisplayName()).Distinct().Count() == 6
+            && allKinds.Select(k => k.BadgeLetter()).Distinct().Count() == 6
+            && allKinds.Select(k => k.DefaultColor()).Distinct().Count() == 6,
+            "all six database kinds have unique display names badge letters and colors");
         check(Throws<NotSupportedException>(() => DbProviderFactory.Create(new ConnectionProfile { Kind = DatabaseKind.Redis })),
             "SQL provider factory rejects Redis instead of creating relational provider");
 

@@ -20,6 +20,7 @@ public static class DatabaseDdl
             DatabaseKind.MySQL=>$"RENAME TABLE {provider.Qualified(table)} TO {provider.Qualified(table with{Name=name})};",
             DatabaseKind.PostgreSQL=>$"ALTER TABLE {provider.Qualified(table)} RENAME TO {provider.Quote(name)};",
             DatabaseKind.SqlServer=>$"EXEC sys.sp_rename @objname={DataValues.String(provider.Qualified(table),kind)}, @newname={DataValues.String(name,kind)}, @objtype=N'OBJECT';",
+            DatabaseKind.SQLite=>$"ALTER TABLE {provider.Qualified(table)} RENAME TO {provider.Quote(name)};",
             _=>throw new NotSupportedException("TDengine 当前不支持表重命名，请新建表并迁移数据。")};
     }
     public static string DropTable(IDbProvider provider,DbObject table)=>$"DROP {(table.Kind=="超级表"?"STABLE":"TABLE")} {provider.Qualified(table)};";
@@ -41,6 +42,7 @@ public static class DatabaseDdl
     public static string TruncateTable(IDbProvider provider,DatabaseKind kind,DbObject table)=>kind switch{
         DatabaseKind.TDengine=>throw new NotSupportedException("TDengine 不支持 TRUNCATE，请使用 DELETE 或按时间范围清理数据。"),
         DatabaseKind.PostgreSQL=>$"TRUNCATE TABLE {provider.Qualified(table)} RESTART IDENTITY;",
+        DatabaseKind.SQLite=>$"DELETE FROM {provider.Qualified(table)};",
         _=>$"TRUNCATE TABLE {provider.Qualified(table)};"};
     public static string CopyTable(IDbProvider provider,DatabaseKind kind,DbObject source,DbObject target,bool withData)
     {
@@ -49,12 +51,14 @@ public static class DatabaseDdl
             DatabaseKind.MySQL=>withData?$"CREATE TABLE {to} LIKE {from};\nINSERT INTO {to} SELECT * FROM {from};":$"CREATE TABLE {to} LIKE {from};",
             DatabaseKind.PostgreSQL=>withData?$"CREATE TABLE {to} (LIKE {from} INCLUDING ALL);\nINSERT INTO {to} SELECT * FROM {from};":$"CREATE TABLE {to} (LIKE {from} INCLUDING ALL);",
             DatabaseKind.SqlServer=>withData?$"SELECT * INTO {to} FROM {from};":$"SELECT TOP 0 * INTO {to} FROM {from};",
+            DatabaseKind.SQLite=>withData?$"CREATE TABLE {to} AS SELECT * FROM {from};":$"CREATE TABLE {to} AS SELECT * FROM {from} WHERE 0;",
             _=>throw new NotSupportedException("TDengine 请使用导出与导入向导复制表。")};
     }
     public static string? Maintenance(IDbProvider provider,DatabaseKind kind,DbObject table,string action)
     {
         if(kind==DatabaseKind.PostgreSQL)return action switch{ "vacuum"=>$"VACUUM {provider.Qualified(table)};", "analyze"=>$"ANALYZE {provider.Qualified(table)};", _=>null};
         if(kind==DatabaseKind.SqlServer)return action=="statistics"?$"UPDATE STATISTICS {provider.Qualified(table)};":null;
+        if(kind==DatabaseKind.SQLite)return action switch{"vacuum"=>"VACUUM;","analyze"=>$"ANALYZE {provider.Qualified(table)};",_=>null};
         if(kind!=DatabaseKind.MySQL)return null;
         var keyword=action switch{ "analyze"=>"ANALYZE", "check"=>"CHECK", "optimize"=>"OPTIMIZE", "repair"=>"REPAIR", _=>throw new ArgumentException("未知的表维护操作。")};
         return $"{keyword} TABLE {provider.Qualified(table)};";

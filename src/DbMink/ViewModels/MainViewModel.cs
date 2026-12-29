@@ -65,7 +65,7 @@ public sealed partial class MainViewModel : Observable
             Settings = await Store.LoadSettingsAsync();
             if(Settings.PersistLogs)foreach(var entry in await Store.LoadLogsAsync())Logs.Add(entry);
             foreach(var group in await Store.LoadGroupsAsync()) if(!Groups.Contains(group)) Groups.Add(group);
-            foreach(var p in await Store.LoadConnectionsAsync()) { Connections.Add(p); if(!Groups.Contains(p.Group)) Groups.Add(p.Group); }
+            foreach(var p in await Store.LoadConnectionsAsync()) { if(p.Kind==DatabaseKind.SQLite && !string.IsNullOrWhiteSpace(p.FilePath)) p.Database=SqliteProvider.LogicalDatabase(p); Connections.Add(p); if(!Groups.Contains(p.Group)) Groups.Add(p.Group); }
             foreach(var item in await Store.LoadHistoryAsync()) History.Add(item);
             foreach(var item in await Store.LoadSavedQueriesAsync()) SavedQueries.Add(item);
             RebuildTree();
@@ -140,7 +140,7 @@ public sealed partial class MainViewModel : Observable
                 fields.Children.Add(CreateLoadPlaceholder(node.Profile));
                 node.Children.Add(fields);
                 detail="字段目录";
-            } else if(node.Database is null) {
+            } else if(node.Database is null && node.Profile.Kind!=DatabaseKind.SQLite) {
                 var databases = await provider.DatabasesAsync(ct); node.Children.Clear();
                 foreach(var database in databases) { var child = new ObjectNode { Label=database, Profile=node.Profile,Database=database,Kind=ObjectNodeKind.Database }; child.Children.Add(CreateLoadPlaceholder(node.Profile)); node.Children.Add(child); }
                 detail=$"{databases.Count} 个数据库";
@@ -148,7 +148,7 @@ public sealed partial class MainViewModel : Observable
                 await BuildObjectSkeletonAsync(node,paged,ct);
                 detail="对象骨架";
             } else {
-                var objects = await provider.ObjectsAsync(node.Database,ct); node.Children.Clear();
+                var objects = await provider.ObjectsAsync(node.Database ?? profile.Database,ct); node.Children.Clear();
                 foreach(var schema in objects.GroupBy(o=>o.Parent.Length>0?o.Kind+" / "+o.Parent:string.IsNullOrWhiteSpace(o.Schema) ? o.Kind : o.Schema + " / " + o.Kind)) {
                     var category = new ObjectNode { Label=schema.Key,Profile=node.Profile,Database=node.Database,Kind=ObjectNodeKind.Category,Loaded=true };
                     foreach(var obj in schema){
@@ -283,7 +283,7 @@ public sealed partial class MainViewModel : Observable
         var watch=Stopwatch.StartNew();
         Log($"正在读取 {table} · 第 {page+1} 页");
         await using var provider=_createProvider(profile);
-        var columns=tab.TableColumns??await provider.ColumnsAsync(table,ct);
+        var columns=tab.TableColumns??await BrowseColumnsAsync(provider,table,ct);
         if(conditions is not null)filter=conditions.Build(provider,profile.Kind,columns);
         var query=provider.BuildBrowse(table,columns,filter,page,size,sort,probeNext:true);
         var displaySql=provider.BuildBrowse(table,columns,filter,page,size,sort).Sql;
@@ -323,10 +323,13 @@ public sealed partial class MainViewModel : Observable
     {
         if(tab.Edits is {} edits && (edits.PendingCount>0 || edits.CommitUncertain))throw new InvalidOperationException("请先提交或撤销数据改动；提交结果未知时请先核对数据库并重新加载。");
     }
+    private static Task<IReadOnlyList<ColumnInfo>> BrowseColumnsAsync(IDbProvider provider,DbObject table,CancellationToken ct)
+        => provider is SqliteProvider sqlite?sqlite.BrowseColumnsAsync(table,ct):provider.ColumnsAsync(table,ct);
     private async Task PrepareEditsAsync(IDbProvider provider,QueryTab tab,QueryResult result,IReadOnlyList<ColumnInfo>? columns,CancellationToken ct)
     {
         if(provider is not IEditableDbProvider || tab.Table is not {Kind:"表"} table)return;
-        try{tab.Edits=new TableEditSession(result,columns??await provider.ColumnsAsync(table,ct),tab.Connection?.Kind??DatabaseKind.MySQL);}
+        if(tab.Connection?.Kind==DatabaseKind.SQLite && tab.Connection.ReadOnly){Log("当前连接为只读模式，结果保持只读。");return;}
+        try{tab.Edits=new TableEditSession(result,columns??await BrowseColumnsAsync(provider,table,ct),tab.Connection?.Kind??DatabaseKind.MySQL);}
         catch(OperationCanceledException){throw;}
         catch(Exception ex){Log("结果保持只读："+ex.Message);}
     }

@@ -89,6 +89,7 @@ public sealed partial class MainWindow
         (string Label,string Action)[] actions=node.Profile.Kind switch{
             DatabaseKind.MySQL=>[("分析表","analyze"),("检查表","check"),("优化表","optimize"),("修复表","repair")],
             DatabaseKind.PostgreSQL=>[("清理 (VACUUM)","vacuum"),("分析 (ANALYZE)","analyze")],
+            DatabaseKind.SQLite=>[("清理 (VACUUM)","vacuum"),("分析 (ANALYZE)","analyze")],
             DatabaseKind.SqlServer=>[("更新统计信息","statistics")],
             _=>[]};
         if(actions.Length==0)return null;
@@ -113,6 +114,15 @@ public sealed partial class MainWindow
             Grid.SetColumn(text,1);grid.Children.Add(text);body.Children.Add(grid);
         }
         Row("连接类型",p.Kind.DisplayName());
+        if(p.Kind==DatabaseKind.SQLite)
+        {
+            Row("数据库文件",string.IsNullOrWhiteSpace(p.FilePath)?"未设置":p.FilePath);
+            Row("只读模式",p.ReadOnly?"已启用":"未启用");
+            Row("外键约束",p.ForeignKeys?"已启用":"未启用");
+            Row("忙等待超时",$"{p.Timeout} 秒");
+        }
+        else
+        {
         Row("主机",$"{p.Host}:{p.Port}");
         Row(p.Kind==DatabaseKind.Redis?"默认逻辑库":"默认数据库",p.Kind==DatabaseKind.Redis?"db"+(string.IsNullOrWhiteSpace(p.Database)?"0":p.Database):(string.IsNullOrWhiteSpace(p.Database)?"未设置":p.Database));
         Row("用户名",string.IsNullOrWhiteSpace(p.Username)?"未设置":p.Username);
@@ -122,6 +132,7 @@ public sealed partial class MainWindow
         Row("连接超时",$"{p.Timeout} 秒");
         Row("时区",p.Timezone);
         Row("连接池",p.UsePooling?$"{p.MinimumPoolSize}–{p.MaximumPoolSize}":"未启用");
+        }
         if(p.Ssh.Enabled){
             Row("SSH 隧道",$"{p.Ssh.Username}@{p.Ssh.Host}:{p.Ssh.Port}");
             Row("SSH 认证",!string.IsNullOrWhiteSpace(p.Ssh.PrivateKeyPath)?"私钥":"密码");

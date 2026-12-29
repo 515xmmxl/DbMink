@@ -253,7 +253,7 @@ internal static class DatabaseFeatureChecks
         var badgeVm=new MainViewModel(p=>new Probe(p));
         foreach(var kind in Enum.GetValues<DatabaseKind>())badgeVm.Connections.Add(new(){Name=kind.ToString(),Kind=kind});
         badgeVm.RebuildTree();
-        check(badgeVm.Nodes.Select(n=>n.ConnectionBadgeText).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.ConnectionKindLabel).Distinct().Count()==5&&badgeVm.Nodes.Select(n=>n.IconColor).Distinct().Count()==5,"connection tree badges, type labels and default colors are distinct for each database kind");
+        check(badgeVm.Nodes.Select(n=>n.ConnectionBadgeText).Distinct().Count()==6&&badgeVm.Nodes.Select(n=>n.ConnectionKindLabel).Distinct().Count()==6&&badgeVm.Nodes.Select(n=>n.IconColor).Distinct().Count()==6,"connection tree badges, type labels and default colors are distinct for each database kind");
         var sortVm=new MainViewModel(p=>new Probe(p));
         sortVm.Connections.Add(new(){Name="redis-1",Kind=DatabaseKind.Redis});
         sortVm.Connections.Add(new(){Name="mysql-a",Kind=DatabaseKind.MySQL});

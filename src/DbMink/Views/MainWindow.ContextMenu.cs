@@ -139,9 +139,9 @@ public sealed partial class MainWindow
                 AddTask(table?"删除表":"删除视图",()=>DropTableAsync(MenuProfile(node),obj),idle&&open);
                 if(table){
                     AddTask("清空表",()=>ClearTableAsync(node,false),idle&&open);
-                    AddTask("截断表",()=>ClearTableAsync(node,true),idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine);
-                    items.Add(BuildCopyTableMenu(node,idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine));
-                    AddTask("设置权限",()=>SetPermissionsAsync(node),idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine);
+                    AddTask("截断表",()=>ClearTableAsync(node,true),idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine&&node.Profile.Kind!=DatabaseKind.SQLite);
+                    items.Add(BuildCopyTableMenu(node,idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine&&node.Profile.Kind!=DatabaseKind.SQLite));
+                    AddTask("设置权限",()=>SetPermissionsAsync(node),idle&&open&&node.Profile.Kind!=DatabaseKind.TDengine&&node.Profile.Kind!=DatabaseKind.SQLite);
                 }
                 Separator();
                 AddTask("导入向导",()=>OpenDatabaseToolsTab(6,node),idle&&open&&table);

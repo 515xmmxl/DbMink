@@ -8,7 +8,7 @@ public static class DataValues
 {
     public static string Literal(object? value,DatabaseKind kind)=>value switch{
         null or DBNull=>"NULL",bool b=>kind==DatabaseKind.PostgreSQL?(b?"TRUE":"FALSE"):(b?"1":"0"),
-        byte[] bytes=>kind switch{DatabaseKind.PostgreSQL=>"decode('"+Convert.ToHexString(bytes)+"','hex')",DatabaseKind.MySQL=>"0x"+Convert.ToHexString(bytes),DatabaseKind.SqlServer=>"0x"+Convert.ToHexString(bytes),_=>String(Convert.ToHexString(bytes),kind)},
+        byte[] bytes=>kind switch{DatabaseKind.PostgreSQL=>"decode('"+Convert.ToHexString(bytes)+"','hex')",DatabaseKind.MySQL=>"0x"+Convert.ToHexString(bytes),DatabaseKind.SqlServer=>"0x"+Convert.ToHexString(bytes),DatabaseKind.SQLite=>"X'"+Convert.ToHexString(bytes)+"'",_=>String(Convert.ToHexString(bytes),kind)},
         DateTime d=>String(d.ToString(kind==DatabaseKind.MySQL?"yyyy-MM-dd HH:mm:ss.ffffff":"O",CultureInfo.InvariantCulture),kind),
         DateTimeOffset d=>String(d.ToString("O",CultureInfo.InvariantCulture),kind),
         float f when !float.IsFinite(f)=>String(f.ToString(CultureInfo.InvariantCulture),kind),double d when !double.IsFinite(d)=>String(d.ToString(CultureInfo.InvariantCulture),kind),
@@ -19,6 +19,7 @@ public static class DataValues
         DatabaseKind.MySQL=>MySqlString(text),
         DatabaseKind.PostgreSQL=>"E'"+text.Replace("\\","\\\\").Replace("'","''")+"'",
         DatabaseKind.SqlServer=>"N'"+text.Replace("'","''")+"'",
+        DatabaseKind.SQLite=>"'"+text.Replace("'","''")+"'",
         _=>"'"+text.Replace("\\","\\\\").Replace("'","\\'")+"'"};
     private static string MySqlString(string text)
     {
@@ -33,6 +34,14 @@ public static class DataValues
         var type=column.Type.ToLowerInvariant();string text=Convert.ToString(value,CultureInfo.InvariantCulture)??"";
         try{
             if(kind==DatabaseKind.TDengine&&(type.StartsWith("binary")||type.StartsWith("nchar")||type.StartsWith("varchar")))return text;
+            // SQLite 的 INTEGER 是 64 位，且类型亲和性较宽松
+            if(kind==DatabaseKind.SQLite){
+                if(type.Contains("int"))return value is long l?l:long.Parse(text,CultureInfo.InvariantCulture);
+                if(type.Contains("blob"))return value is byte[] b?b:Convert.FromBase64String(text);
+                if(type.StartsWith("real")||type.StartsWith("floa")||type.StartsWith("doub"))return value is double d?d:double.Parse(text,CultureInfo.InvariantCulture);
+                if(type.StartsWith("numeric")||type.StartsWith("dec"))return decimal.Parse(text,NumberStyles.Float,CultureInfo.InvariantCulture);
+                return value is string ? text : value;
+            }
             if(type.Contains("binary") || type is "bytea" or "image" or "rowversion" || type.Contains("blob"))return value is byte[]?value:Convert.FromBase64String(text);
             if(type=="uuid"||type=="uniqueidentifier")return Guid.Parse(text);
             if(type.Contains("timestamp")||type.Contains("datetime")||type=="date"){

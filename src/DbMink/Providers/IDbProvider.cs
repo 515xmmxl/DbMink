@@ -82,10 +82,12 @@ public static class DbProviderFactory
     public static IDbProvider Create(ConnectionProfile profile)
     {
         if(profile.Kind==DatabaseKind.Redis)throw new NotSupportedException("Redis 使用键值会话接口，不走 SQL Provider。");
+        if(profile.Kind==DatabaseKind.SQLite)return new SqliteProvider(profile);
         return profile.Ssh.Enabled?new SshDbProvider(profile):CreateDirect(profile);
     }
     internal static IDbProvider CreateDirect(ConnectionProfile profile)=>profile.Kind switch{
         DatabaseKind.Redis=>throw new NotSupportedException("Redis 使用键值会话接口，不走 SQL Provider。"),
         DatabaseKind.TDengine=>new TDengineProvider(profile),
+        DatabaseKind.SQLite=>new SqliteProvider(profile),
         _=>new RelationalProvider(profile)};
 }

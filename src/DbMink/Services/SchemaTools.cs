@@ -16,6 +16,7 @@ public static partial class SchemaTools
         }
         if(kind==DatabaseKind.TDengine){if(c.HasDefault||c.IsIdentity)throw new NotSupportedException("TDengine 字段不支持此默认表达式或自增设置。");return name+" "+type;}
         if(kind==DatabaseKind.SqlServer&&type.ToLowerInvariant() is "rowversion" or "timestamp")return name+" "+type;
+        if(kind==DatabaseKind.SQLite && c.IsIdentity && c.PrimaryKey && type.Equals("INTEGER",StringComparison.OrdinalIgnoreCase))return name+" INTEGER PRIMARY KEY AUTOINCREMENT";
         if(c.GenerationExpression.Length>0)return kind switch{
             DatabaseKind.SqlServer=>name+" AS ("+c.GenerationExpression+")"+(c.Stored?" PERSISTED":""),
             DatabaseKind.PostgreSQL=>name+" "+type+" GENERATED ALWAYS AS ("+c.GenerationExpression+") STORED",
@@ -33,7 +34,8 @@ public static partial class SchemaTools
         if(columns.Count==0)throw new ArgumentException("至少需要一个字段。");
         var fields=columns.Where(c=>!c.IsTag).Select(c=>ColumnSql(provider,kind,c)).ToList();
         var keys=columns.Where(c=>c.PrimaryKey).Select(c=>provider.Quote(c.Name)).ToArray();
-        if(keys.Length>0 && kind!=DatabaseKind.TDengine)fields.Add("PRIMARY KEY ("+string.Join(", ",keys)+")");
+        bool inline=kind==DatabaseKind.SQLite && columns.Count(c=>c.PrimaryKey)==1 && columns.Any(c=>c.PrimaryKey && c.IsIdentity && string.Equals(c.Type,"INTEGER",StringComparison.OrdinalIgnoreCase));
+        if(keys.Length>0 && kind!=DatabaseKind.TDengine && !inline)fields.Add("PRIMARY KEY ("+string.Join(", ",keys)+")");
         return $"CREATE {(table.Kind=="超级表"?"STABLE":"TABLE")} {provider.Qualified(table)} (\n  {string.Join(",\n  ",fields)}\n)"+
             (columns.Any(c=>c.IsTag)?" TAGS ("+string.Join(", ",columns.Where(c=>c.IsTag).Select(c=>provider.Quote(c.Name)+" "+ValidType(c.Type)))+")":"")+";";
     }

@@ -884,7 +884,7 @@ public sealed partial class MainWindow : Window
         var templates=new Dictionary<string,string>{
             ["基础查询"]="SELECT * FROM table_name WHERE condition;",
             ["分组统计"]="SELECT category, COUNT(*) AS total\nFROM table_name\nGROUP BY category\nORDER BY total DESC;",
-            ["执行计划"]=_vm.Connection?.Kind==DatabaseKind.SqlServer ? "SET SHOWPLAN_TEXT ON;\nGO\n-- 请在服务器支持的批处理中运行待分析 SQL" : "EXPLAIN "+SqlEditor.Text,
+            ["执行计划"]=_vm.Connection?.Kind==DatabaseKind.SqlServer ? "SET SHOWPLAN_TEXT ON;\nGO\n-- 请在服务器支持的批处理中运行待分析 SQL" : _vm.Connection?.Kind==DatabaseKind.SQLite ? "EXPLAIN QUERY PLAN "+SqlEditor.Text : "EXPLAIN "+SqlEditor.Text,
             ["TDengine 最近一小时"]="SELECT * FROM database_name.stable_name\nWHERE ts >= NOW - 1h\nORDER BY ts DESC LIMIT 100;",
             ["TDengine 分钟聚合"]="SELECT _wstart, AVG(value) AS average_value\nFROM database_name.stable_name\nWHERE ts >= NOW - 24h\nINTERVAL(1m);",
             ["TDengine 创建超级表"]="CREATE STABLE database_name.meters (ts TIMESTAMP, current FLOAT, voltage INT)\nTAGS (location BINARY(64), group_id INT);",

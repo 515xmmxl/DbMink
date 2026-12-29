@@ -24,6 +24,7 @@ var count=0;
 void Check(bool condition,string name){if(!condition)throw new Exception("FAILED: "+name);Console.WriteLine("PASS "+name);count++;}
 RedisChecks.RunStage1Pure(Check);
 RedisDriverChecks.Run(Check);
+await SqliteChecks.Run(Check);
 void Press(TopLevel target,Key key,RawInputModifiers modifiers)=>target.KeyPress(key,modifiers,PhysicalKey.None,null);
 var appAssembly=typeof(DbMink.App).Assembly;
 var channel=appAssembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute),false).Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a=>a.Key=="BuildChannel").Value;
@@ -319,6 +320,7 @@ var describeAttr = (string)typeof(MainWindow).GetMethod("DescribeColumnAttribute
 Check(describeAttr=="自增" && !describeAttr.Contains("True"),"table structure column attributes use concise Chinese labels instead of raw booleans");
 CompletionChecks.Run(window,mainVm,Check);
 RedisChecks.RunStage1Ui(window,Check);
+SqliteChecks.RunUi(window,Check);
 RedisBrowserChecks.RunVm(Check);
 RedisUiChecks.RunUi(window,Check);
 RedisConsoleChecks.RunVmConsole(Check);

@@ -13,6 +13,7 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
     public static void ClearPool(ConnectionProfile profile)
     {
         if(profile.Ssh.Enabled)return;
+        if(profile.Kind==DatabaseKind.SQLite){Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();return;}
         using var connection=new RelationalProvider(profile).CreateConnection();
         switch(connection){case MySqlConnection mysql:MySqlConnection.ClearPool(mysql);break;case NpgsqlConnection pg:NpgsqlConnection.ClearPool(pg);break;case SqlConnection sql:SqlConnection.ClearPool(sql);break;}
     }

@@ -122,7 +122,8 @@ public sealed class ObjectDesignerWindow : Window
             if(td)_grid.Columns.Last().IsVisible=Operation=="创建超级表" || _selected?.Kind=="超级表";
             foreach(var col in _grid.Columns)col.IsReadOnly=index && existing && col!=indexed;
             hint.Text=index?(existing?"勾选要加入索引的字段，按表中字段顺序生成索引。":"按索引顺序填写字段名称。"):
-                td?"第一列使用 TIMESTAMP，超级表需要至少一个标签。":"双击编辑字段。主键自动设为非空，默认值填写 SQL 表达式。";
+                td?"第一列使用 TIMESTAMP，超级表需要至少一个标签。":
+                kind==DatabaseKind.SQLite&&existing?"双击编辑字段。修改类型、约束、主键或列顺序时会自动重建表并预览完整 SQL。":"双击编辑字段。主键自动设为非空，默认值填写 SQL 表达式。";
             _tabs.IsVisible=fields || expression || (existing && Operation=="删除索引");
             expressionTab.IsVisible=expression;fieldsTab.IsVisible=fields;
             _tabs.SelectedIndex=expression?2:fields?0:1;
@@ -136,12 +137,14 @@ public sealed class ObjectDesignerWindow : Window
         _grid.CellEditEnded+=(_,_)=>InvalidatePreview();
         _grid.SelectionChanged+=(_,_)=>{copy.IsEnabled=remove.IsEnabled=_grid.SelectedItem is FieldDefinition;up.IsEnabled=_grid.SelectedIndex>0;down.IsEnabled=_grid.SelectedIndex>=0&&_grid.SelectedIndex<_fields.Count-1;};
         if(!existing){
-            _fields.Add(new(){Name=td?"ts":"id",Type=td?"TIMESTAMP":"INT",Nullable=false,PrimaryKey=!td});
+            _fields.Add(kind==DatabaseKind.SQLite
+                ?new(){Name="id",Type="INTEGER",Nullable=false,PrimaryKey=true,Identity=true}
+                :new(){Name=td?"ts":"id",Type=td?"TIMESTAMP":"INT",Nullable=false,PrimaryKey=!td});
             _grid.SelectedIndex=0;
         }
         UpdateMode();
         var copySql=DialogUi.Secondary("复制 SQL",async()=>{
-            if(Generate() && Clipboard is {} clipboard){
+            if(await Generate() && Clipboard is {} clipboard){
                 try{await clipboard.SetTextAsync(_preview.Text);DialogUi.Info(_status,"已复制 SQL。");}catch(Exception ex){DialogUi.Error(_status,ex.Message);}
             }
         });
@@ -151,7 +154,7 @@ public sealed class ObjectDesignerWindow : Window
         body.Children.Add(band);Grid.SetRow(_tabs,1);body.Children.Add(_tabs);
         Grid.SetRow(bar,2);body.Children.Add(bar);Grid.SetRow(_preview,3);body.Children.Add(_preview);
         _save.Click+=async(_,_)=>await Save();
-        var generate=DialogUi.Secondary("生成 SQL",()=>Generate());
+        var generate=DialogUi.Secondary("生成 SQL",async()=>await Generate());
         var footer=DialogUi.Footer(_status,DialogUi.Secondary("取消",()=>Close()),generate,_save);
         Content=DialogUi.Shell(title+"   "+(selected?.ToString()??""),$"{kind}   /   {database}",body,footer);
         Closing+=(_,e)=>{if(_executing)e.Cancel=true;};
@@ -201,7 +204,7 @@ public sealed class ObjectDesignerWindow : Window
         catch(Exception ex){DialogUi.Error(_status,(_original is null?"加载字段失败：":"加载索引失败：")+ex.Message);}
         finally{root.IsEnabled=true;_save.IsEnabled=_original is not null;}
     }
-    private bool Generate()
+    private async Task<bool> Generate()
     {
         try{
             InvalidatePreview();
@@ -217,7 +220,7 @@ public sealed class ObjectDesignerWindow : Window
                 return $"CREATE {(_unique.IsChecked==true?"UNIQUE ":"")}INDEX {_provider.Quote(Required(_extra.Text))} ON {target} ({string.Join(", ",columns)});";
             }
             _preview.Text=Operation switch{
-                "创建表" or "创建超级表" or "设计表"=>TableDesign.Build(_provider,_kind,table,_fields,_original),
+                "创建表" or "创建超级表" or "设计表"=>await TableDesign.BuildAsync(_provider,_kind,table,_fields,_original,_lifetime.Token),
                 "创建视图"=>$"CREATE VIEW {target} AS\n{Required(_expression.Text)};",
                 "创建索引"=>IndexSql(),
                 "删除索引"=>_kind is DatabaseKind.MySQL or DatabaseKind.SqlServer?$"DROP INDEX {_provider.Quote(Required(_extra.Text))} ON {target};":$"DROP INDEX {_provider.Quote(table.Schema)}.{_provider.Quote(Required(_extra.Text))};",
@@ -232,7 +235,7 @@ public sealed class ObjectDesignerWindow : Window
     }
     private async Task Save()
     {
-        if(_executing || !Generate() || _preview.Text is not {} sql)return;
+        if(_executing || !await Generate() || _preview.Text is not {} sql)return;
         if(_execute is null){Close(sql);return;}
         if(_selected is not null && !await DialogUi.ConfirmAsync(this,$"即将在 {_database} 执行下列变更。结构变更可能无法回滚。\n\n{sql}",SqlTools.RequiresConfirmation(sql)?"确认删除":"应用变更","确认表结构变更"))return;
         var root=(Control)Content!;_executing=true;root.IsEnabled=false;
@@ -246,6 +249,7 @@ public sealed class ObjectDesignerWindow : Window
         DatabaseKind.MySQL=>["INT","BIGINT","BIGINT UNSIGNED","VARCHAR(255)","TEXT","DECIMAL(12,2)","DATETIME","TIMESTAMP","JSON","TINYINT(1)"],
         DatabaseKind.PostgreSQL=>["INTEGER","BIGINT","VARCHAR(255)","TEXT","NUMERIC(12,2)","TIMESTAMP","BOOLEAN","UUID","JSONB"],
         DatabaseKind.SqlServer=>["INT","BIGINT","NVARCHAR(255)","DATETIME2","BIT","DECIMAL(12,2)","UNIQUEIDENTIFIER"],
+        DatabaseKind.SQLite=>["INTEGER","TEXT","REAL","BLOB","NUMERIC"],
         _=>["TIMESTAMP","INT","BIGINT","FLOAT","DOUBLE","BOOL","VARCHAR(255)","NCHAR(64)"]
     };
     private static TextBlock Hint(string text)=>new(){Text=text,Classes={"hint"},VerticalAlignment=VerticalAlignment.Center};

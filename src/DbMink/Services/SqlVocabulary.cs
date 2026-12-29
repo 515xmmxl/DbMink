@@ -19,11 +19,13 @@ public sealed class SqlVocabulary
             DatabaseKind.SqlServer=>"TOP OFFSET FETCH NEXT ONLY GO IDENTITY MERGE OUTPUT DECLARE EXEC PROCEDURE FUNCTION PRINT RETURN",
             DatabaseKind.PostgreSQL=>"LIMIT OFFSET RETURNING ILIKE CONFLICT DO NOTHING LATERAL FILTER MATERIALIZED WINDOW NULLS FIRST LAST USING EXCEPT INTERSECT",
             DatabaseKind.MySQL=>"LIMIT OFFSET SHOW DESCRIBE AUTO_INCREMENT ENGINE USE DELIMITER PROCEDURE FUNCTION CALL DECLARE CURSOR OPEN FETCH CLOSE CONTINUE HANDLER FOR FOUND LOOP LEAVE WHILE REPEAT UNTIL DO IF PREPARE EXECUTE DEALLOCATE RETURN MODIFY COLUMN UNSIGNED DUPLICATE REPLACE COLLATE USING REGEXP",
+            DatabaseKind.SQLite=>"LIMIT OFFSET PRAGMA VACUUM ANALYZE REINDEX ATTACH DETACH AUTOINCREMENT WITHOUT ROWID STRICT CONFLICT REPLACE ABORT FAIL IGNORE ROLLBACK INDEXED GLOB MATCH",
             _=>"LIMIT OFFSET STABLE TAGS INTERVAL SLIDING FILL SESSION STATE_WINDOW TBNAME TTL KEEP VGROUPS SHOW DESCRIBE USE"};
         var types=kind switch{
             DatabaseKind.SqlServer=>"NVARCHAR NCHAR BIT DATETIME2 UNIQUEIDENTIFIER MONEY",
             DatabaseKind.PostgreSQL=>"SERIAL BIGSERIAL JSONB UUID BYTEA BOOLEAN TIMESTAMPTZ",
             DatabaseKind.MySQL=>"DATETIME JSON ENUM TINYINT MEDIUMINT LONGTEXT BLOB BOOLEAN",
+            DatabaseKind.SQLite=>"TEXT BLOB REAL NUMERIC INTEGER",
             _=>"NCHAR BINARY BOOL TINYINT"};
         Types=("INT INTEGER BIGINT SMALLINT FLOAT DOUBLE DECIMAL NUMERIC VARCHAR CHAR TEXT DATE TIME TIMESTAMP "+types).Split(' ').ToHashSet(StringComparer.OrdinalIgnoreCase);
         var functions=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
@@ -45,6 +47,11 @@ public sealed class SqlVocabulary
                 functions["DATEADD"]="日期部分, 数量, 日期";functions["CONVERT"]="类型, 表达式";break;
             case DatabaseKind.TDengine:
                 functions["LAST"]="字段";functions["FIRST"]="字段";functions["TIMETRUNCATE"]="时间, 单位";break;
+            case DatabaseKind.SQLite:
+                functions["IFNULL"]="表达式, 备用值";functions["GROUP_CONCAT"]="表达式, 分隔符";
+                functions["STRFTIME"]="格式, 时间";functions["JULIANDAY"]="时间";functions["TYPEOF"]="表达式";
+                functions["INSTR"]="文本, 子串";functions["SUBSTR"]="文本, 起始位置, 长度";
+                functions["DATE"]="时间";functions["TIME"]="时间";functions["DATETIME"]="时间";break;
         }
         Functions=functions;
         Keywords=(common+" "+dialect).Split(' ').ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -4,13 +4,13 @@ using System.Collections.ObjectModel;
 
 namespace DbMink.Models;
 
-public enum DatabaseKind { MySQL, PostgreSQL, SqlServer, TDengine, Redis }
+public enum DatabaseKind { MySQL, PostgreSQL, SqlServer, TDengine, Redis, SQLite }
 public static class DatabaseKindExtensions
 {
-    public static string DisplayName(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"MySQL",DatabaseKind.PostgreSQL=>"PostgreSQL",DatabaseKind.SqlServer=>"SQL Server",DatabaseKind.TDengine=>"TDengine",DatabaseKind.Redis=>"Redis",_=>kind.ToString()};
-    public static string BadgeLetter(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"M",DatabaseKind.PostgreSQL=>"P",DatabaseKind.SqlServer=>"S",DatabaseKind.TDengine=>"T",DatabaseKind.Redis=>"R",_=>"?"};
-    public static string DefaultColor(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"#2A8F5F",DatabaseKind.PostgreSQL=>"#3E7FBF",DatabaseKind.SqlServer=>"#BF6618",DatabaseKind.TDengine=>"#7C5CD6",DatabaseKind.Redis=>"#DC382D",_=>"#7C5CD6"};
-    public static readonly DatabaseKind[] SqlKinds=[DatabaseKind.MySQL,DatabaseKind.PostgreSQL,DatabaseKind.SqlServer,DatabaseKind.TDengine];
+    public static string DisplayName(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"MySQL",DatabaseKind.PostgreSQL=>"PostgreSQL",DatabaseKind.SqlServer=>"SQL Server",DatabaseKind.TDengine=>"TDengine",DatabaseKind.Redis=>"Redis",DatabaseKind.SQLite=>"SQLite",_=>kind.ToString()};
+    public static string BadgeLetter(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"M",DatabaseKind.PostgreSQL=>"P",DatabaseKind.SqlServer=>"S",DatabaseKind.TDengine=>"T",DatabaseKind.Redis=>"R",DatabaseKind.SQLite=>"L",_=>"?"};
+    public static string DefaultColor(this DatabaseKind kind)=>kind switch{DatabaseKind.MySQL=>"#2A8F5F",DatabaseKind.PostgreSQL=>"#3E7FBF",DatabaseKind.SqlServer=>"#BF6618",DatabaseKind.TDengine=>"#7C5CD6",DatabaseKind.Redis=>"#DC382D",DatabaseKind.SQLite=>"#0F80CC",_=>"#7C5CD6"};
+    public static readonly DatabaseKind[] SqlKinds=[DatabaseKind.MySQL,DatabaseKind.PostgreSQL,DatabaseKind.SqlServer,DatabaseKind.TDengine,DatabaseKind.SQLite];
 }
 public abstract class Observable : INotifyPropertyChanged
 {
@@ -31,6 +31,9 @@ public sealed class ConnectionProfile
     public string Schema { get; set; } = "";
     public string Username { get; set; } = "root";
     public string Password { get; set; } = "";
+    public string FilePath { get; set; } = "";
+    public bool ReadOnly { get; set; }
+    public bool ForeignKeys { get; set; } = true;
     public bool Ssl { get; set; }
     public bool AllowPublicKeyRetrieval { get; set; }
     public bool IntegratedSecurity { get; set; }
@@ -82,14 +85,14 @@ public sealed class QueryTab : Observable
     public ConnectionProfile? Connection { get=>_connection; set{if(Set(ref _connection,value)){Changed(nameof(ContextLabel));Changed(nameof(DatabaseLabel));Changed(nameof(HasDatabaseLabel));}} }
     private string _schema="";
     public string Schema { get=>_schema; set{if(Set(ref _schema,value))Changed(nameof(ContextLabel));} }
-    public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database)}"+(string.IsNullOrWhiteSpace(Schema)?"":" / "+Schema);
+    public string ContextLabel=>Connection is null?"尚未选择连接":IsRedisBrowserTab||IsRedisConsoleTab?$"{Connection.Name} / db{RedisDbIndex}":$"{Connection.Name} / {(Connection.Kind==DatabaseKind.SQLite?(string.IsNullOrWhiteSpace(Connection.FilePath)?"未选择数据库":System.IO.Path.GetFileName(Connection.FilePath)):(string.IsNullOrWhiteSpace(Connection.Database)?"未选择数据库":Connection.Database))}"+(string.IsNullOrWhiteSpace(Schema)?"":" / "+Schema);
     // 表标签在标题后用浅色小字显示库名，便于区分不同库的同名表
     public string DatabaseLabel
     {
         get
         {
             if(!IsTableTab)return "";
-            var database=string.IsNullOrWhiteSpace(Table?.Database)?Connection?.Database:Table!.Database;
+            var database=Connection?.Kind==DatabaseKind.SQLite?(string.IsNullOrWhiteSpace(Connection.FilePath)?"":System.IO.Path.GetFileName(Connection.FilePath)):(string.IsNullOrWhiteSpace(Table?.Database)?Connection?.Database:Table!.Database);
             return string.IsNullOrWhiteSpace(database)?"":"/ "+database;
         }
     }

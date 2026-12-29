@@ -96,8 +96,13 @@ public sealed partial class MainViewModel
         return Run();
         async Task<bool> Run(){bool success=false;await Guard(async ct=>{
             EnsureConnected(profile);await using var provider=_createProvider(profile);
-            var outcomes=await ScriptRunner.RunAsync(provider,new StringReader(sql),profile.Kind,false,1,null,ct);
-            var error=outcomes.FirstOrDefault(o=>o.Error is not null);if(error is not null)throw new InvalidOperationException(error.Error);
+            if(profile.Kind==DatabaseKind.SQLite && provider is SqliteProvider sqlite)
+                await sqlite.ExecuteScriptAsync(sql,ct);
+            else
+            {
+                var outcomes=await ScriptRunner.RunAsync(provider,new StringReader(sql),profile.Kind,false,1,null,ct);
+                var error=outcomes.FirstOrDefault(o=>o.Error is not null);if(error is not null)throw new InvalidOperationException(error.Error);
+            }
             Connected(profile);success=true;Log("对象操作已完成。");
         });return success;}
     }
