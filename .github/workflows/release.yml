@@ -474,6 +474,7 @@ jobs:
       - name: 校验线上更新源与 Release 一致
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
