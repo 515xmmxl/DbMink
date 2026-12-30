@@ -29,7 +29,7 @@ This file provides guidance to the AI agent when working with code in this repos
 - 提交信息遵循 Conventional Commits：`type(scope): 中文描述`（如 `feat(workbench): ...`）。发布更新说明由标签间提交汇总，仅 `feat`/`fix`/`perf`/`refactor`/`style`/`build` 类型会展示给用户。
 - `BuildChannel`：Debug 默认 `Development`，数据目录为 `DbMink Dev` 且不检查更新；Release 默认 `Production`。可用 `DBMINK_DATA_DIR` 覆盖数据目录。
 - 自动更新：macOS 使用 Sparkle 2.x，Windows 使用 WinSparkle；初始化与未保存内容拦截在 `Services/ApplicationUpdates.cs`，Windows 正式包携带 `updates.json` 与 `WinSparkle.dll`。开发版不检查更新。
-- 更新源由 `scripts/release/generate-appcasts.py` 生成并签名：macOS appcast 内嵌 Markdown 更新说明；Windows appcast 的 `releaseNotesLink` 指向 GitHub Pages 上的 `release-notes-v版本号.html`，由 WinSparkle 在更新窗口内直接显示，并声明最低 Windows 10。不要改回跳转 GitHub Release 页面。
+- 更新源由 `scripts/release/generate-appcasts.py` 生成并签名：macOS appcast 内嵌 Markdown 更新说明；Windows appcast 的 `releaseNotesLink` 指向 GitHub Pages 上的 `release-notes-v版本号.html`，由 WinSparkle 在更新窗口内直接显示，并声明最低 Windows 10。不要改回跳转 GitHub Release 页面。配置 `GITEE_OWNER` 变量后，流水线额外生成 Gitee 版 appcast（安装包与说明页链接指向 Gitee Release）并维护固定 `stable` 发行版；安装包内置 Gitee 更新源。
 - 发布流水线会校验更新说明非空、Pages 上的 appcast 与版本说明页和 Release 资产一致；不要手工覆盖已发布资产或复用标签。发布相关说明同步维护 `docs/自动更新与发布.md`。
 
 ## 其他

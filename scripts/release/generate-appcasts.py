@@ -44,13 +44,17 @@ def render_release_notes_html(notes, version):
 '''
 
 
-def generate(directory, repository, version, signer, key_file, release_notes=None):
+def generate(directory, repository, version, signer, key_file, release_notes=None,
+             output_directory=None, release_base=None, notes_base=None):
     directory = Path(directory)
+    output_directory = Path(output_directory) if output_directory else directory
+    output_directory.mkdir(parents=True, exist_ok=True)
     owner, repo = repository.split('/', 1)
-    pages_base = f'https://{owner}.github.io/{repo}/stable'
+    release_base = (release_base or f'https://github.com/{repository}/releases').rstrip('/')
+    notes_base = (notes_base or f'https://{owner}.github.io/{repo}/stable').rstrip('/')
     notes_page = None
     if release_notes:
-        notes_page = directory / f'release-notes-v{version}.html'
+        notes_page = output_directory / f'release-notes-v{version}.html'
         notes_page.write_text(render_release_notes_html(release_notes, version), encoding='utf-8')
     assets = {
         'osx-arm64': f'DbMink-{version}-osx-arm64.dmg',
@@ -70,7 +74,7 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
         root = ET.Element('rss', version='2.0')
         channel = ET.SubElement(root, 'channel')
         ET.SubElement(channel, 'title').text = f'DbMink {rid}'
-        ET.SubElement(channel, 'link').text = f'https://github.com/{repository}/releases'
+        ET.SubElement(channel, 'link').text = release_base
         item = ET.SubElement(channel, 'item')
         ET.SubElement(item, 'title').text = f'DbMink {version}'
         ET.SubElement(item, 'pubDate').text = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc))
@@ -84,9 +88,9 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
         else:
             # WinSparkle 在更新窗口内直接渲染该 HTML 说明，避免再跳转 GitHub Release 页面
             ET.SubElement(item, f'{{{NS}}}minimumSystemVersion').text = '10.0'
-            notes_url = f'{pages_base}/release-notes-v{version}.html' if notes_page else f'https://github.com/{repository}/releases/tag/v{version}'
+            notes_url = f'{notes_base}/release-notes-v{version}.html' if notes_page else f'{release_base}/tag/v{version}'
             ET.SubElement(item, f'{{{NS}}}releaseNotesLink').text = notes_url
-        attrs.update(url=f'https://github.com/{repository}/releases/download/v{version}/{name}',
+        attrs.update(url=f'{release_base}/download/v{version}/{name}',
                      type='application/octet-stream')
         attrs[f'{{{NS}}}os'] = 'windows' if rid.startswith('win') else 'macos'
         if rid.startswith('win'):
@@ -97,7 +101,7 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
             attrs[f'{{{NS}}}shortVersionString'] = version
         ET.SubElement(item, 'enclosure', attrs)
         ET.indent(root)
-        feed = directory / f'appcast-{rid}.xml'
+        feed = output_directory / f'appcast-{rid}.xml'
         ET.ElementTree(root).write(feed, encoding='utf-8', xml_declaration=True)
         subprocess.run([str(signer), '--ed-key-file', str(key_file), str(feed)],
                        check=True, capture_output=True, text=True)
@@ -106,14 +110,14 @@ def generate(directory, repository, version, signer, key_file, release_notes=Non
         subprocess.run([str(signer), '--ed-key-file', str(key_file), '--verify', str(feed)],
                        check=True, capture_output=True, text=True)
     files = [directory / name for name in assets.values()]
-    files += sorted(directory.glob('appcast-*.xml'))
+    files += sorted(output_directory.glob('appcast-*.xml'))
     if notes_page is not None:
         files.append(notes_page)
     checksums = []
     for path in files:
         with path.open('rb') as stream:
             checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {path.name}\n')
-    (directory / 'SHA256SUMS.txt').write_text(''.join(checksums), encoding='utf-8')
+    (output_directory / 'SHA256SUMS.txt').write_text(''.join(checksums), encoding='utf-8')
 
 
 if __name__ == '__main__':
@@ -124,6 +128,10 @@ if __name__ == '__main__':
     p.add_argument('--signer', required=True)
     p.add_argument('--key-file', required=True)
     p.add_argument('--release-notes-file', help='Markdown release notes embedded in macOS feeds and hosted for Windows WinSparkle')
+    p.add_argument('--output-directory', help='输出目录，默认与安装包目录相同')
+    p.add_argument('--release-base', help='发行版页面基地址，默认 GitHub Releases')
+    p.add_argument('--notes-base', help='版本说明页基地址，默认 GitHub Pages stable 目录')
     a = p.parse_args()
     notes = Path(a.release_notes_file).read_text(encoding='utf-8').strip() if a.release_notes_file else None
-    generate(a.directory, a.repository, a.version, a.signer, a.key_file, notes)
+    generate(a.directory, a.repository, a.version, a.signer, a.key_file, notes,
+             output_directory=a.output_directory, release_base=a.release_base, notes_base=a.notes_base)

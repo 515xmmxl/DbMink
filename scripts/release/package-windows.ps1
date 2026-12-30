@@ -14,7 +14,14 @@ $licenses = Join-Path $output 'ThirdParty/WinSparkle'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 Get-ChildItem artifacts/winsparkle -Recurse -File | Where-Object { $_.Name -match '^(COPYING|LICENSE|NOTICE)' } | ForEach-Object { Copy-Item $_.FullName $licenses }
 $owner, $repo = $env:REPOSITORY -split '/', 2
-@{ FeedUrl="https://$owner.github.io/$repo/stable/appcast-win-x64.xml"; PublicKey=$env:PUBLIC_KEY } | ConvertTo-Json | Set-Content "$output/updates.json" -Encoding utf8
+# 配置 Gitee 镜像时优先使用 Gitee 自动更新源，否则沿用 GitHub Pages
+if ($env:GITEE_OWNER) {
+    $giteeRepo = if ($env:GITEE_REPO) { $env:GITEE_REPO } else { $repo }
+    $feedUrl = "https://gitee.com/$($env:GITEE_OWNER)/$giteeRepo/releases/download/stable/appcast-win-x64.xml"
+} else {
+    $feedUrl = "https://$owner.github.io/$repo/stable/appcast-win-x64.xml"
+}
+@{ FeedUrl=$feedUrl; PublicKey=$env:PUBLIC_KEY } | ConvertTo-Json | Set-Content "$output/updates.json" -Encoding utf8
 $iscc = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
 if (!(Test-Path $iscc)) {
     choco install innosetup --no-progress -y

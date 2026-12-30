@@ -223,6 +223,8 @@ jobs:
       RID: ${{ matrix.rid }}
       REPOSITORY: ${{ github.repository }}
       PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+      GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
     steps:
       - name: 检出待发布代码
         uses: actions/checkout@v7
@@ -292,6 +294,8 @@ jobs:
       REPOSITORY: ${{ github.repository }}
       SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+      GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
     steps:
       - name: 检出待发布代码
         uses: actions/checkout@v7
@@ -426,6 +430,24 @@ jobs:
           trap 'rm -f "$KEY_FILE"' EXIT
           printf '%s' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
           python3 scripts/release/generate-appcasts.py --directory artifacts/installers --repository "$REPOSITORY" --version "$RELEASE_VERSION" --signer artifacts/sparkle/bin/sign_update --key-file "$KEY_FILE" --release-notes-file .release-work/release-notes.md
+          if [ -n "${GITEE_OWNER:-}" ]; then
+            GITEE_REPO_NAME="${GITEE_REPO:-${REPOSITORY#*/}}"
+            mkdir -p artifacts/gitee-feeds
+            # 生成 Gitee 版更新源：安装包与版本说明页均指向 Gitee Release
+            python3 scripts/release/generate-appcasts.py --directory artifacts/installers --output-directory artifacts/gitee-feeds \
+              --repository "$REPOSITORY" --version "$RELEASE_VERSION" --signer artifacts/sparkle/bin/sign_update --key-file "$KEY_FILE" \
+              --release-notes-file .release-work/release-notes.md \
+              --release-base "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO_NAME}/releases" \
+              --notes-base "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO_NAME}/releases/download/${RELEASE_TAG}"
+          fi
+      - name: 上传 Gitee 更新源产物
+        if: ${{ vars.GITEE_OWNER != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: gitee-feeds
+          path: artifacts/gitee-feeds/appcast-*.xml
+          if-no-files-found: error
+          retention-days: 7
       - name: 发布正式 Release
         run: |
           set -euo pipefail
@@ -456,6 +478,122 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: .release-work/pages
+
+  gitee-sync:
+    name: 同步 Release 到 Gitee
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # 可选镜像：配置 GITEE_TOKEN 与仓库变量 GITEE_OWNER 后自动同步 Release 附件到 Gitee
+      # 同时维护固定 stable 发行版承载 Gitee 自动更新源；未配置时自动跳过，失败不影响 GitHub Pages 部署
+      - name: 下载 Gitee 更新源产物
+        if: ${{ vars.GITEE_OWNER != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: gitee-feeds
+          path: gitee-feeds
+      - name: 同步附件到 Gitee Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          GITEE_BRANCH: ${{ vars.GITEE_BRANCH || github.event.repository.default_branch }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ] || [ -z "${GITEE_OWNER:-}" ]; then
+            echo "未配置 GITEE_TOKEN 或仓库变量 GITEE_OWNER，跳过 Gitee 同步"
+            exit 0
+          fi
+          OWNER="${GITEE_OWNER}"
+          REPO="${GITEE_REPO:-${GITHUB_REPOSITORY#*/}}"
+          BRANCH="${GITEE_BRANCH:-master}"
+          API="https://gitee.com/api/v5/repos/${OWNER}/${REPO}"
+          RELEASE_JSON="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json name,body)"
+          RELEASE_NAME="$(printf '%s' "${RELEASE_JSON}" | jq -r '.name // empty')"
+          RELEASE_BODY="$(printf '%s' "${RELEASE_JSON}" | jq -r '.body // empty')"
+          [ -n "${RELEASE_NAME}" ] || RELEASE_NAME="${TAG}"
+
+          # 查找同 tag Release，不存在则创建；已存在时复用，便于失败重试
+          RELEASE_ID="$(curl -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
+            | jq -r --arg tag "${TAG}" '[.[] | select(.tag_name == $tag)][0].id // empty')"
+          if [ -z "${RELEASE_ID}" ]; then
+            RELEASE_ID="$(curl -sS -f -X POST "${API}/releases" \
+              --data-urlencode "access_token=${GITEE_TOKEN}" \
+              --data-urlencode "tag_name=${TAG}" \
+              --data-urlencode "name=${RELEASE_NAME}" \
+              --data-urlencode "body=${RELEASE_BODY}" \
+              --data-urlencode "target_commitish=${BRANCH}" \
+              --data-urlencode "prerelease=false" \
+              | jq -r '.id // empty')"
+          fi
+          if [ -z "${RELEASE_ID}" ]; then
+            echo "创建 Gitee Release 失败，请检查 GITEE_TOKEN 权限与仓库是否存在" >&2
+            exit 1
+          fi
+
+          # 拉取 GitHub Release 全部附件并上传到 Gitee，已存在则跳过
+          EXISTING_NAMES="$(curl -sS -f "${API}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" | jq -r '.[].name')"
+          mkdir -p gitee-assets
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir gitee-assets --clobber
+          for FILE in gitee-assets/*; do
+            [ -f "${FILE}" ] || continue
+            NAME="$(basename "${FILE}")"
+            if printf '%s\n' "${EXISTING_NAMES}" | grep -Fxq "${NAME}"; then
+              echo "Gitee 附件已存在，跳过：${NAME}"
+              continue
+            fi
+            curl -sS -f -X POST "${API}/releases/${RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_TOKEN}" \
+              -F "file=@${FILE};filename=${NAME}" >/dev/null
+            echo "已上传 Gitee 附件：${NAME}"
+          done
+          echo "Gitee Release：https://gitee.com/${OWNER}/${REPO}/releases/tag/${TAG}"
+
+          if ! ls gitee-feeds/appcast-*.xml >/dev/null 2>&1; then
+            echo "缺少 Gitee 更新源产物 appcast-*.xml" >&2
+            exit 1
+          fi
+          # Gitee 不支持 releases/latest/download 别名，用固定 stable 发行版承载最新 appcast
+          FEED_TAG="stable"
+          FEED_RELEASE_ID="$(curl -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
+            | jq -r --arg tag "${FEED_TAG}" '[.[] | select(.tag_name == $tag)][0].id // empty')"
+          if [ -z "${FEED_RELEASE_ID}" ]; then
+            FEED_RELEASE_ID="$(curl -sS -f -X POST "${API}/releases" \
+              --data-urlencode "access_token=${GITEE_TOKEN}" \
+              --data-urlencode "tag_name=${FEED_TAG}" \
+              --data-urlencode "name=DbMink 自动更新源（自动维护，请勿删除）" \
+              --data-urlencode "body=此发行版由发布流水线自动维护，仅包含自动更新所需的 appcast 文件。" \
+              --data-urlencode "target_commitish=${BRANCH}" \
+              --data-urlencode "prerelease=false" \
+              | jq -r '.id // empty')"
+          fi
+          if [ -z "${FEED_RELEASE_ID}" ]; then
+            echo "创建 Gitee 自动更新源失败，请检查 GITEE_TOKEN 权限" >&2
+            exit 1
+          fi
+          # 先删除旧 appcast 再上传本次版本，保证固定地址始终返回最新更新源
+          curl -sS -f "${API}/releases/${FEED_RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" \
+            | jq -r '.[] | select(.name | startswith("appcast-")) | "\(.id) \(.name)"' \
+            | while read -r ATTACH_ID ATTACH_NAME; do
+                [ -n "${ATTACH_ID}" ] || continue
+                curl -sS -f -X DELETE "${API}/releases/${FEED_RELEASE_ID}/attach_files/${ATTACH_ID}?access_token=${GITEE_TOKEN}" >/dev/null
+                echo "已移除旧 Gitee 更新源：${ATTACH_NAME}"
+              done
+          for FILE in gitee-feeds/appcast-*.xml; do
+            [ -f "${FILE}" ] || continue
+            NAME="$(basename "${FILE}")"
+            curl -sS -f -X POST "${API}/releases/${FEED_RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_TOKEN}" \
+              -F "file=@${FILE};filename=${NAME}" >/dev/null
+            echo "已上传 Gitee 更新源：${NAME}"
+          done
+          echo "Gitee 自动更新源：https://gitee.com/${OWNER}/${REPO}/releases/download/${FEED_TAG}/appcast-win-x64.xml"
+
   pages:
     name: 部署更新源到 GitHub Pages
     needs: [prepare, publish]

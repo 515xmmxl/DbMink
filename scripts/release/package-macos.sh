@@ -28,6 +28,13 @@ clang -arch "$ARCH" -mmacosx-version-min=12.0 -fobjc-arc -dynamiclib packaging/m
   -F artifacts/sparkle -framework Cocoa -framework Sparkle \
   -Wl,-rpath,@loader_path/../Frameworks -o "$APP/Contents/MacOS/libDbMinkUpdater.dylib"
 export APP
+# 配置 Gitee 镜像时优先使用 Gitee 自动更新源，否则沿用 GitHub Pages
+if [[ -n "${GITEE_OWNER:-}" ]]; then
+  GITEE_REPO_NAME="${GITEE_REPO:-${REPOSITORY#*/}}"
+  export FEED_URL="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO_NAME}/releases/download/stable/appcast-${RID}.xml"
+else
+  export FEED_URL="https://${REPOSITORY%%/*}.github.io/${REPOSITORY#*/}/stable/appcast-${RID}.xml"
+fi
 python3 - <<'PY'
 import os, plistlib, pathlib, subprocess
 app=pathlib.Path(os.environ['APP'])
@@ -36,7 +43,7 @@ info=dict(CFBundleName='DbMink',CFBundleDisplayName='DbMink',CFBundleIdentifier=
  CFBundleShortVersionString=os.environ['VERSION'],LSMinimumSystemVersion='12.0',NSHighResolutionCapable=True,
  # 声明中文本地化并允许框架独立选择语言，否则 Sparkle 等框架会跟随主程序强制显示英文
  CFBundleAllowMixedLocalizations=True,CFBundleLocalizations=['en','zh-Hans','zh-Hant'],
- CFBundleIconFile='DbMink.icns',SUFeedURL=f"https://{os.environ['REPOSITORY'].split('/',1)[0]}.github.io/{os.environ['REPOSITORY'].split('/',1)[1]}/stable/appcast-{os.environ['RID']}.xml",
+ CFBundleIconFile='DbMink.icns',SUFeedURL=os.environ['FEED_URL'],
  SUPublicEDKey=os.environ['PUBLIC_KEY'],SUEnableAutomaticChecks=True,SUAutomaticallyUpdate=False)
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 iconset=pathlib.Path('artifacts/DbMink.iconset');iconset.mkdir(exist_ok=True)
