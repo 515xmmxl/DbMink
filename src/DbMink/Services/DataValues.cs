@@ -30,7 +30,7 @@ public static class DataValues
     public static object? ForColumn(object? value,ColumnInfo column,DatabaseKind kind)
     {
         if(value is JsonElement element)value=element.ValueKind switch{JsonValueKind.Null=>null,JsonValueKind.String=>element.GetString(),JsonValueKind.True=>true,JsonValueKind.False=>false,_=>element.ToString()};
-        if(value is null or DBNull){if(!column.Nullable && !column.IsGenerated)throw new FormatException($"字段 {column.Name} 不允许 NULL。");return null;}
+        if(value is null or DBNull){if(!column.Nullable && !column.IsGenerated && !column.IsIdentity)throw new FormatException($"字段 {column.Name} 不允许 NULL。");return null;}
         var type=column.Type.ToLowerInvariant();string text=Convert.ToString(value,CultureInfo.InvariantCulture)??"";
         try{
             if(kind==DatabaseKind.TDengine&&(type.StartsWith("binary")||type.StartsWith("nchar")||type.StartsWith("varchar")))return text;

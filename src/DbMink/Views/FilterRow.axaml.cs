@@ -89,6 +89,15 @@ public sealed partial class FilterRow : UserControl
         else if(FilterValue.IsVisible){FilterValue.Focus();FilterValue.SelectAll();}
         else FilterOperator.Focus();
     }
-    public void ShowRemove(bool visible)=>RemoveCondition.IsVisible=visible;
-    public void ShowJoin(bool visible)=>JoinSelector.IsVisible=visible;
+    public void ShowRemove(bool visible)
+    {
+        RemoveCondition.IsVisible=visible;
+        RowGrid.ColumnDefinitions[5].Width=new GridLength(visible?28:0);
+    }
+    public void ShowJoin(bool visible,bool reserve=false)
+    {
+        JoinSelector.IsVisible=visible;
+        // 多条件时首行也保留连接符列宽，保证各条件的字段与值输入框纵向对齐
+        RowGrid.ColumnDefinitions[4].Width=new GridLength(visible||reserve?79:0);
+    }
 }

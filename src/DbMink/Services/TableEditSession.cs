@@ -4,7 +4,7 @@ using DbMink.Models;
 namespace DbMink.Services;
 
 public sealed record CellEditInput(DataRow Row,int Column,object? Value);
-public sealed record EditBatchResult(int Applied,int SkippedReadOnly,int SkippedNotNull=0);
+public sealed record EditBatchResult(int Applied,int SkippedReadOnly,int SkippedNotNull=0,int SkippedNotNumeric=0);
 
 // One session per table tab. DataRow state belongs to the session, never to a sorted row index.
 public sealed class TableEditSession
@@ -43,6 +43,7 @@ public sealed class TableEditSession
         _original=result;Columns=result.Columns.Select(n=>columns.Single(c=>c.Name==n)).ToArray();Kind=kind;
         Data=ResultTable.Create(result);
         _editable=Enumerable.Range(0,Columns.Count).Select(i=>!Columns[i].IsGenerated &&
+            !(Kind==DatabaseKind.SqlServer && Columns[i].IsIdentity) &&
             !(result.Types is {} types && i<types.Count && types[i].IsArray) &&
             !(result.PreviewColumns?.Contains(i)??false) && !result.Rows.Any(row=>row[i] is Array)).ToArray();
         for(int i=0;i<Data.Rows.Count;i++)_snapshots[Data.Rows[i]]=result.Rows[i].Select(CloneValue).ToArray();
@@ -57,7 +58,8 @@ public sealed class TableEditSession
         if(index<0||index>=Columns.Count)return "字段不存在。";
         if(_editable[index])return null;
         var column=Columns[index];
-        if(column.IsGenerated)return column.IsIdentity?"自增字段只读":"自动生成字段只读";
+        if(column.IsGenerated)return "自动生成字段只读";
+        if(Kind==DatabaseKind.SqlServer&&column.IsIdentity)return "SQL Server 自增字段只读";
         if(_original.PreviewColumns?.Contains(index)==true)return "大字段预览列只读";
         if(_original.Types is {} types && index<types.Count && types[index].IsArray)return "数组字段只读";
         if(_original.Rows.Any(row=>row[index] is Array))return "二进制或数组字段只读";
@@ -124,13 +126,15 @@ public sealed class TableEditSession
         ApplyPlanned(planned);
         return new(planned.Count,skippedReadOnly,skippedNotNull);
     }
-    public EditBatchResult FillDown(IReadOnlyList<(DataRow Row,int Column)> cells)
+    public EditBatchResult FillDown(IReadOnlyList<(DataRow Row,int Column)> cells)=>FillCells(cells,increment:false);
+    public EditBatchResult FillIncrement(IReadOnlyList<(DataRow Row,int Column)> cells)=>FillCells(cells,increment:true);
+    private EditBatchResult FillCells(IReadOnlyList<(DataRow Row,int Column)> cells,bool increment)
     {
         EnsureWritable();
         var order=new List<int>();
         var byColumn=new Dictionary<int,List<DataRow>>();
         var seen=new HashSet<(DataRow Row,int Column)>();
-        int skippedReadOnly=0,skippedNotNull=0;
+        int skippedReadOnly=0,skippedNotNull=0,skippedNotNumeric=0;
         foreach(var cell in cells){
             EnsureRowEditable(cell.Row);
             if(cell.Column<0||cell.Column>=Columns.Count)throw new ArgumentOutOfRangeException(nameof(cells));
@@ -144,11 +148,43 @@ public sealed class TableEditSession
             var rows=byColumn[column];
             if(rows.Count<2)continue;
             var source=rows[0][column] is DBNull?null:rows[0][column];
+            if(increment){
+                var steps=new List<(DataRow Row,int Column,object? Value)>();
+                bool ok=true;
+                for(int i=1;i<rows.Count;i++){
+                    if(!TryAddNumber(source,i,out var next)){ok=false;break;}
+                    steps.Add((rows[i],column,next));
+                }
+                if(!ok){skippedNotNumeric+=rows.Count-1;continue;}
+                planned.AddRange(steps);
+                continue;
+            }
             if(source is null && !Columns[column].Nullable){skippedNotNull+=rows.Count-1;continue;}
             for(int i=1;i<rows.Count;i++)planned.Add((rows[i],column,CloneValue(source)));
         }
         ApplyPlanned(planned);
-        return new(planned.Count,skippedReadOnly,skippedNotNull);
+        return new(planned.Count,skippedReadOnly,skippedNotNull,skippedNotNumeric);
+    }
+    private static bool TryAddNumber(object? value,int step,out object? result)
+    {
+        result=null;
+        if(value is null or DBNull)return false;
+        try{
+            switch(value){
+                case sbyte v:result=checked((sbyte)(v+step));return true;
+                case byte v:result=checked((byte)(v+step));return true;
+                case short v:result=checked((short)(v+step));return true;
+                case ushort v:result=checked((ushort)(v+step));return true;
+                case int v:result=checked(v+step);return true;
+                case uint v:result=checked(v+(uint)step);return true;
+                case long v:result=checked(v+step);return true;
+                case ulong v:result=checked(v+(ulong)step);return true;
+                case float v:result=v+step;return true;
+                case double v:result=v+step;return true;
+                case decimal v:result=v+step;return true;
+                default:return false;
+            }
+        }catch(OverflowException){return false;}
     }
     public DataRow AddRow()
     {
@@ -194,7 +230,7 @@ public sealed class TableEditSession
                 var value=row[i] is DBNull ? null : row[i];
                 bool include=row.RowState==DataRowState.Added ? value is not null || _explicitNulls.Contains((row,i)) : !Equals(row[i,DataRowVersion.Original],row[i,DataRowVersion.Current]);
                 if(include){if(validate && value is null && !Columns[i].Nullable)throw new InvalidOperationException($"字段 {Columns[i].Name} 不允许 NULL。");values[Columns[i].Name]=value;}
-                if(validate && row.RowState==DataRowState.Added && !include && !Columns[i].Nullable && !Columns[i].HasDefault && string.IsNullOrEmpty(Columns[i].Default))throw new InvalidOperationException($"新行缺少必填字段：{Columns[i].Name}");
+                if(validate && row.RowState==DataRowState.Added && !include && !Columns[i].Nullable && !Columns[i].HasDefault && string.IsNullOrEmpty(Columns[i].Default) && !Columns[i].IsIdentity)throw new InvalidOperationException($"新行缺少必填字段：{Columns[i].Name}");
             }
             if(row.RowState==DataRowState.Modified && values.Count==0)continue;
             changes.Add(new(row.RowState switch{DataRowState.Added=>RowChangeKind.Insert,DataRowState.Deleted=>RowChangeKind.Delete,_=>RowChangeKind.Update},original,values,row.RowState==DataRowState.Added?null:previews));

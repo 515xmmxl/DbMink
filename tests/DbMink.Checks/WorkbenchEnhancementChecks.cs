@@ -135,7 +135,7 @@ internal static class WorkbenchEnhancementChecks
         try
         {
             vm.Settings.TableDrawerOpen = false;
-            vm.Settings.TableDrawerWidth = 440;
+            vm.Settings.TableDrawerWidth = 0;
             vm.Settings.TableDrawerTab = 0;
             var provider = new DrawerProvider();
             factoryField.SetValue(vm, new Func<ConnectionProfile, IDbProvider>(_ => provider));
@@ -173,8 +173,12 @@ internal static class WorkbenchEnhancementChecks
                 "sort menu is removed from right result tools");
             Click(infoButton);
             check(drawer.IsVisible && vm.Settings.TableDrawerOpen, "table info button opens drawer and remembers preference");
-            check(window.FindControl<Grid>("ResultsArea")!.ColumnDefinitions[2].Width.Value == 440,
-                "table drawer defaults to a wider width");
+            var resultsArea = window.FindControl<Grid>("ResultsArea")!;
+            double expectedDrawerWidth = resultsArea.Bounds.Width > 0
+                ? Math.Clamp(Math.Round(resultsArea.Bounds.Width * 0.42), 320, 640)
+                : 480;
+            check(resultsArea.ColumnDefinitions[2].MinWidth == 320 && resultsArea.ColumnDefinitions[2].Width.Value == expectedDrawerWidth && expectedDrawerWidth > 440,
+                "table drawer defaults to a proportional wider width");
             var drawerTaskOrder = window.FindControl<StackPanel>("TableDrawerTabs")!.Children.OfType<Button>().Select(b => b.Name).ToArray();
             check(drawerTaskOrder.SequenceEqual(["TableDrawerInfoTab", "TableDrawerDdlTab", "TableDrawerFieldsTab"]),
                 "drawer tab order shows DDL before field info");
@@ -282,7 +286,9 @@ internal static class WorkbenchEnhancementChecks
             check(WaitResult(closeTask), "save choice completes closing connection");
             check(provider.ApplyCount == 1 && !vm.Tabs.Contains(tableTab) && !connected.Contains(profile.Id) && disconnected.Contains(profile.Id),
                 "save choice commits table edits, removes connection tabs and disconnects");
-            check(!drawer.IsVisible && window.FindControl<TextBlock>("TableDrawerTitle") is not null, "closing connection hides the table drawer");
+            check(!drawer.IsVisible && window.FindControl<TextBlock>("TableDrawerTitle") is not null
+                && resultsArea.ColumnDefinitions[2].Width.Value == 0 && resultsArea.ColumnDefinitions[2].MinWidth == 0,
+                "closing connection hides the table drawer and gives the grid full width");
             Render();
             var connectionItem = window.FindControl<TreeView>("ObjectTree")!.GetVisualDescendants().OfType<TreeViewItem>().FirstOrDefault(i => ReferenceEquals(i.DataContext, connectionNode));
             check(!connectionNode.IsExpanded && !connectionNode.IsOpen && connectionNode.Children.All(c => c.IsHint) && (connectionItem is null || !connectionItem.IsExpanded),

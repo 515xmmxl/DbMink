@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         StructureButton.IsEnabled=FilterTableButton.IsEnabled=RefreshPageButton.IsEnabled;TableInfoButton.IsEnabled=RefreshPageButton.IsEnabled;TableInfoButton.IsVisible=table;
         ToolTip.SetTip(RefreshPageButton,RefreshActionTip());
         AllTabsButton.IsEnabled=NewQueryTabButton.IsEnabled=NewQueryButton.IsEnabled=!_vm.Busy;
-        ChartButton.IsEnabled=ExportResultButton.IsEnabled=!aux && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
+        ChartButton.IsEnabled=ExportResultButton.IsEnabled=ResultExportButton.IsEnabled=!aux && !_vm.Busy && _vm.Tab?.Result is {Columns.Count:>0};
         ColumnSizeButton.IsEnabled=!_vm.Busy && Results.Columns.Count>0;
         UpdatePosition();
         UpdateMenuState();

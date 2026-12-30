@@ -332,9 +332,10 @@ var uiResult=new QueryResult(["id","description","quantity","happened"],[new obj
 mainVm.Tab!.Result=uiResult;
 mainVm.Tab.Edits=new TableEditSession(uiResult,[new("id","int",false,true,"","",IsGenerated:true),new("description","text",true,false,"",""),new("quantity","int",false,false,"",""),new("happened","datetime",true,false,"","")]);
 mainVm.SelectTab(mainVm.Tab);Dispatcher.UIThread.RunJobs();
-Check(!window.FindControl<DataGrid>("Results")!.IsReadOnly && window.FindControl<Button>("CommitEditsButton")!.IsEnabled,"table edit session enables grid and transaction actions");
+Check(!window.FindControl<DataGrid>("Results")!.IsReadOnly && !window.FindControl<Button>("CommitEditsButton")!.IsEnabled,"table edit session enables grid and disables commit until changes exist");
 Check(window.FindControl<DataGrid>("Results")!.Columns[0].IsReadOnly && !window.FindControl<DataGrid>("Results")!.Columns[1].IsReadOnly,"grid keeps generated fields read-only while allowing normal columns");
 mainVm.Tab.Edits.Data.Rows[0][1]="Uncommitted change";Dispatcher.UIThread.RunJobs();
+Check(window.FindControl<Button>("CommitEditsButton")!.IsEnabled,"staged edit enables commit button");
 Check(window.FindControl<TextBlock>("EditStatus")!.Text!.Contains("1"),"edit toolbar displays pending row count");
 var retainedTab=mainVm.Tab;mainVm.NewQuery();mainVm.Tab=retainedTab;Dispatcher.UIThread.RunJobs();
 Check(ReferenceEquals(((ResultRows)window.FindControl<DataGrid>("Results")!.ItemsSource!).Table,retainedTab.Edits.Data) && retainedTab.Edits.PendingCount==1,"switching query tabs preserves the same edit session");

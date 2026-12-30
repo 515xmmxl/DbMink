@@ -73,8 +73,6 @@ public sealed partial class MainWindow
         ToolTip.SetTip(DeleteRowButton,ShortcutTip("删除选中行","data.deleteRow"));
         ToolTip.SetTip(CommitEditsButton,ShortcutTip("提交变更","data.commit")+(OperatingSystem.IsMacOS()?" / ⌘S":" / Ctrl+S"));
         ToolTip.SetTip(RevertEditsButton,ShortcutTip("撤销变更","data.revert"));
-        SetGesture(ResultViewCellMenuItem,"data.viewCell");
-        SetGesture(ResultCopyRowMenuItem,"data.copyRow");
         StartRunKey.Text=ShortcutTip("运行全部","query.execute");
         StartSaveKey.Text=ShortcutTip("保存脚本","query.save");
         StartRefreshKey.Text=ShortcutTip("刷新","view.refresh");
@@ -87,6 +85,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(FormatSqlButton,ShortcutTip("格式化 SQL","query.format"));
         ToolTip.SetTip(SaveScriptButton,ShortcutTip("保存 SQL","query.save"));
         ToolTip.SetTip(ExportResultButton,ShortcutTip("导出查询结果","query.export"));
+        ToolTip.SetTip(ResultExportButton,ShortcutTip("导出当前结果","query.export"));
         ToolTip.SetTip(SidebarToggleButton,ShortcutTip("显示或隐藏连接侧栏","view.sidebar"));
         ToolTip.SetTip(EditorToggleButton,ShortcutTip("展开或收起 SQL 编辑器","view.editor"));
         ToolTip.SetTip(FocusModeButton,ShortcutTip("隐藏侧栏、SQL 编辑器与日志，将空间留给表数据","view.focus"));

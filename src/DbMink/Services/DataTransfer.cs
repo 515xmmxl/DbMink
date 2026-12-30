@@ -98,7 +98,7 @@ public static class DataTransfer
     public static async Task<long> MigrateAsync(IDbProvider source,ConnectionProfile sourceProfile,DbObject sourceTable,IDbProvider target,ConnectionProfile targetProfile,DbObject targetTable,IProgress<TransferProgress>? progress,CancellationToken ct)
     {
         var sourceColumns=await source.ColumnsAsync(sourceTable,ct);var targetColumns=await target.ColumnsAsync(targetTable,ct);
-        var names=targetColumns.Where(c=>!c.IsGenerated && !c.IsTag && sourceColumns.Any(s=>s.Name==c.Name)).Select(c=>c.Name).ToArray();
+        var names=targetColumns.Where(c=>!c.IsGenerated && !c.IsTag && !(c.IsIdentity && targetProfile.Kind!=DatabaseKind.SQLite) && sourceColumns.Any(s=>s.Name==c.Name)).Select(c=>c.Name).ToArray();
         if(names.Length==0)throw new InvalidOperationException("源表与目标表没有可写的同名字段。");
         async IAsyncEnumerable<object?[]> Rows([EnumeratorCancellation] CancellationToken token){
             await foreach(var batch in TableBatches(source,sourceProfile,sourceTable,token)){

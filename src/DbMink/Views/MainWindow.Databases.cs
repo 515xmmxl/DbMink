@@ -210,7 +210,6 @@ public sealed partial class MainWindow
         }
         catch(Exception ex){_vm.Log(ex.Message);_loadingSchemas=true;try{SchemaPicker.SelectedItem=_vm.Tab?.Schema;}finally{_loadingSchemas=false;}}
     }
-    private async void ReloadDatabases(object? sender,RoutedEventArgs e)=>await RefreshDatabasePicker(true);
     private ConnectionProfile RequireContext(bool database)
     {
         if(_vm.Busy)throw new InvalidOperationException("请等待当前任务结束。");

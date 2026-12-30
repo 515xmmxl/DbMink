@@ -4,6 +4,7 @@
       <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
       <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
       <CornerRadius x:Key="OverlayCornerRadius">6</CornerRadius>
+      <x:Double x:Key="ScrollBarSize">10</x:Double>
 
       <!-- Flat dialogs: compact underline tabs, no elevation. -->
       <ControlTheme x:Key="{x:Type TabControl}" TargetType="TabControl">
@@ -134,6 +135,9 @@
           <SolidColorBrush x:Key="GridRowHeaderForeground">#8A94A5</SolidColorBrush>
           <SolidColorBrush x:Key="StatusBorder">#E1E6EE</SolidColorBrush>
           <SolidColorBrush x:Key="StatusAccent">#2F6FEB</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbBrush">#C5CCD8</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbHoverBrush">#A7B1C1</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbPressedBrush">#8793A6</SolidColorBrush>
           <LinearGradientBrush x:Key="StartPanelBackground" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#FCFDFF"/>
             <GradientStop Offset="1" Color="#F1F4F9"/>
@@ -200,6 +204,9 @@
           <SolidColorBrush x:Key="GridRowHeaderForeground">#7C8797</SolidColorBrush>
           <SolidColorBrush x:Key="StatusBorder">#363B43</SolidColorBrush>
           <SolidColorBrush x:Key="StatusAccent">#5B9BFF</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbBrush">#4A525D</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbHoverBrush">#5D6774</SolidColorBrush>
+          <SolidColorBrush x:Key="ScrollBarThumbPressedBrush">#778291</SolidColorBrush>
           <SolidColorBrush x:Key="StartPanelBackground">#1E2125</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
@@ -325,5 +332,36 @@
     <Style Selector="Window.dialog ComboBox"><Setter Property="Background" Value="{DynamicResource SubtleBackground}"/><Setter Property="CornerRadius" Value="4"/><Setter Property="MinHeight" Value="32"/></Style>
     <Style Selector="Window.dialog ComboBox /template/ ContentControl#ContentPresenter"><Setter Property="RenderTransform"><TranslateTransform Y="2"/></Setter></Style>
     <Style Selector="Window.dialog CheckBox /template/ Border#NormalRectangle"><Setter Property="CornerRadius" Value="3"/></Style>
+
+    <!-- 细圆角滚动条：隐藏箭头按钮，滑块仅在悬停/拖动时加深 -->
+    <Style Selector="ScrollBar">
+     <Setter Property="Background" Value="Transparent"/>
+     <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+     <Setter Property="Width" Value="10"/>
+     <Setter Property="MinWidth" Value="10"/>
+    </Style>
+    <Style Selector="ScrollBar:horizontal">
+     <Setter Property="Height" Value="10"/>
+     <Setter Property="MinHeight" Value="10"/>
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineUpButton"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineDownButton"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineLeftButton"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineRightButton"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="ScrollBar /template/ Thumb">
+     <Setter Property="Background" Value="{DynamicResource ScrollBarThumbBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource ScrollBarThumbBrush}"/>
+     <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pointerover">
+     <Setter Property="Background" Value="{DynamicResource ScrollBarThumbHoverBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource ScrollBarThumbHoverBrush}"/>
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pressed">
+     <Setter Property="Background" Value="{DynamicResource ScrollBarThumbPressedBrush}"/>
+     <Setter Property="Foreground" Value="{DynamicResource ScrollBarThumbPressedBrush}"/>
+    </Style>
   </Application.Styles>
 </Application>

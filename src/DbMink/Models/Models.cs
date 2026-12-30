@@ -227,6 +227,6 @@ public sealed class AppSettings
     public bool ContinueOnScriptError { get; set; }
     public double EditorRatio { get; set; } = 2.0/3;
     public bool TableDrawerOpen { get; set; }
-    public double TableDrawerWidth { get; set; } = 440;
+    public double TableDrawerWidth { get; set; }
     public int TableDrawerTab { get; set; }
 }

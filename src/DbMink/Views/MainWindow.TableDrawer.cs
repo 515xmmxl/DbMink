@@ -32,19 +32,25 @@ public sealed partial class MainWindow
 
     private const double TableDrawerMinWidth = 320;
     private const double TableDrawerMaxWidth = 640;
+    private const double TableDrawerDefaultRatio = 0.42;
+    private const double TableDrawerFallbackWidth = 480;
     private readonly ConditionalWeakTable<QueryTab, TableDrawerData> _tableDrawerData = new();
-    private double _tableDrawerWidth = 440;
+    // 0 表示按结果区宽度比例自动计算，非 0 为用户拖拽后的固定宽度
+    private double _tableDrawerWidth;
+    private double _tableDrawerWidthAtOpen;
 
     private static bool IsDrawerTableTab(QueryTab? tab) => tab is { IsTableTab: true, Table: not null, Connection: not null };
 
     private void ApplyTableDrawerSettings()
     {
+        _tableDrawerWidth = _vm.Settings.TableDrawerWidth > 0
+            ? Math.Clamp(_vm.Settings.TableDrawerWidth, TableDrawerMinWidth, TableDrawerMaxWidth)
+            : 0;
         if (TableDrawer.IsVisible && ResultsArea.ColumnDefinitions[2].Width.IsAbsolute)
         {
-            _tableDrawerWidth = Math.Clamp(ResultsArea.ColumnDefinitions[2].Width.Value, TableDrawerMinWidth, TableDrawerMaxWidth);
-            ResultsArea.ColumnDefinitions[2].Width = new GridLength(_tableDrawerWidth);
+            double current = Math.Clamp(ResultsArea.ColumnDefinitions[2].Width.Value, TableDrawerMinWidth, TableDrawerMaxWidth);
+            ResultsArea.ColumnDefinitions[2].Width = new GridLength(current);
         }
-        else _tableDrawerWidth = Math.Clamp(_vm.Settings.TableDrawerWidth, TableDrawerMinWidth, TableDrawerMaxWidth);
         ApplyTableDrawerTabs();
         if (TableDrawerDdlEditor is not null)
         {
@@ -65,7 +71,8 @@ public sealed partial class MainWindow
                 TableDrawerSplitter.IsVisible = true;
                 ResultsArea.ColumnDefinitions[1].Width = new GridLength(4);
                 ResultsArea.ColumnDefinitions[2].MinWidth = TableDrawerMinWidth;
-                ResultsArea.ColumnDefinitions[2].Width = new GridLength(_tableDrawerWidth);
+                _tableDrawerWidthAtOpen = ResolveTableDrawerWidth();
+                ResultsArea.ColumnDefinitions[2].Width = new GridLength(_tableDrawerWidthAtOpen);
             }
             TableInfoButton.Classes.Set("active", true);
             ApplyTableDrawerToPanel(_vm.Tab!);
@@ -73,24 +80,39 @@ public sealed partial class MainWindow
         }
         else
         {
-            if (TableDrawer.IsVisible && ResultsArea.ColumnDefinitions[2].Width.IsAbsolute)
+            // 只有用户拖拽改变过的宽度才保存为固定宽度，未拖拽时保持按比例自动
+            if (TableDrawer.IsVisible && ResultsArea.ColumnDefinitions[2].Width.IsAbsolute
+                && Math.Abs(ResultsArea.ColumnDefinitions[2].Width.Value - _tableDrawerWidthAtOpen) > 0.5)
+            {
                 _tableDrawerWidth = Math.Clamp(ResultsArea.ColumnDefinitions[2].Width.Value, TableDrawerMinWidth, TableDrawerMaxWidth);
-            _vm.Settings.TableDrawerWidth = _tableDrawerWidth;
+                _vm.Settings.TableDrawerWidth = _tableDrawerWidth;
+            }
+            _tableDrawerWidthAtOpen = 0;
             TableDrawer.IsVisible = false;
             TableDrawerSplitter.IsVisible = false;
             ResultsArea.ColumnDefinitions[1].Width = new GridLength(0);
+            ResultsArea.ColumnDefinitions[2].MinWidth = 0;
             ResultsArea.ColumnDefinitions[2].Width = new GridLength(0);
             TableInfoButton.Classes.Set("active", false);
         }
     }
 
+    private double ResolveTableDrawerWidth()
+    {
+        if (_tableDrawerWidth > 0) return _tableDrawerWidth;
+        double available = ResultsArea.Bounds.Width;
+        if (available <= 0) return TableDrawerFallbackWidth;
+        return Math.Clamp(Math.Round(available * TableDrawerDefaultRatio), TableDrawerMinWidth, TableDrawerMaxWidth);
+    }
+
     private void CaptureTableDrawerWidth()
     {
-        if (TableDrawer.IsVisible && ResultsArea.ColumnDefinitions[2].Width.IsAbsolute)
+        if (TableDrawer.IsVisible && ResultsArea.ColumnDefinitions[2].Width.IsAbsolute
+            && Math.Abs(ResultsArea.ColumnDefinitions[2].Width.Value - _tableDrawerWidthAtOpen) > 0.5)
         {
             _tableDrawerWidth = Math.Clamp(ResultsArea.ColumnDefinitions[2].Width.Value, TableDrawerMinWidth, TableDrawerMaxWidth);
         }
-        _vm.Settings.TableDrawerWidth = _tableDrawerWidth;
+        _vm.Settings.TableDrawerWidth = _tableDrawerWidth > 0 ? _tableDrawerWidth : 0;
     }
 
     private void ToggleTableInfoDrawer(object? sender, RoutedEventArgs e)

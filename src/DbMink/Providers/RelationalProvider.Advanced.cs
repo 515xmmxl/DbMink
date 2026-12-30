@@ -49,7 +49,7 @@ public sealed partial class RelationalProvider
     {
         if(table.Kind!="表")throw new InvalidOperationException("批量写入仅支持普通表。");
         var metadata=await ColumnsAsync(table,ct);var known=metadata.ToDictionary(c=>c.Name,StringComparer.Ordinal);
-        if(columns.Count==0 || columns.Distinct(StringComparer.Ordinal).Count()!=columns.Count || columns.Any(n=>!known.TryGetValue(n,out var col)||col.IsGenerated))throw new InvalidOperationException("映射字段重复、无效或包含生成字段。");
+        if(columns.Count==0 || columns.Distinct(StringComparer.Ordinal).Count()!=columns.Count || columns.Any(n=>!known.TryGetValue(n,out var col)||col.IsGenerated||(col.IsIdentity&&profile.Kind!=DatabaseKind.SQLite)))throw new InvalidOperationException("映射字段重复、无效或包含生成字段。");
         if(profile.Kind==DatabaseKind.MySQL){
             var engine=await Metadata("SELECT e.TRANSACTIONS FROM information_schema.TABLES t JOIN information_schema.ENGINES e ON t.ENGINE=e.ENGINE WHERE t.TABLE_SCHEMA=@db AND t.TABLE_NAME=@table",ct,("@db",table.Database),("@table",table.Name));
             if(engine.Rows.Count!=1 || Text(engine.Rows[0][0])!="YES")throw new InvalidOperationException("批量写入要求支持事务的表引擎。");

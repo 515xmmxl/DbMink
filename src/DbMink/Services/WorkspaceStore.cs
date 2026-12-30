@@ -69,6 +69,7 @@ public sealed class WorkspaceStore
             settings.FontFamily=AppSettings.DefaultEditorFont;
             if(settings.FontSize==14)settings.FontSize=AppSettings.DefaultEditorSize;
         }
+        if(settings.TableDrawerWidth==440)settings.TableDrawerWidth=0;
         ShortcutCatalog.MigrateLegacy(settings,text);
         return settings;
     }

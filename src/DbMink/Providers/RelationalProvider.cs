@@ -217,6 +217,10 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
             generated.TryGetValue(Text(r[0]),out var g);
             bool hasDefault=r[4] is not null and not DBNull;
             string type=Text(r[1]),value=Text(r[4]),collation=r.Length>6?Text(r[6]):"",extra=r.Length>7?Text(r[7]):"";
+            // 生成列必须有生成表达式；SQL Server 的 timestamp/rowversion 虽无表达式也由服务器自动维护
+            string generationExpression=g is {Length:>2}?Text(g[2]):"";
+            bool isGeneratedColumn=generationExpression.Length>0
+                || (profile.Kind==DatabaseKind.SqlServer && (type.Equals("timestamp",StringComparison.OrdinalIgnoreCase)||type.Equals("rowversion",StringComparison.OrdinalIgnoreCase)));
             // An implicit NULL reported by MariaDB must not follow a column into NOT NULL.
             // A literal string with that value is reported as 'NULL' (including the quotes).
             if(profile.Kind==DatabaseKind.MySQL && !rawDefaults && value=="NULL"){value="";hasDefault=false;}
@@ -225,8 +229,8 @@ public sealed partial class RelationalProvider(ConnectionProfile profile) : IDbP
                 value=value.IndexOfAny(['\\','\0'])<0?"'"+value.Replace("'","''")+"'":DataValues.String(value,profile.Kind);
             }
             return new ColumnInfo(Text(r[0]),type,Text(r[2])=="YES",Text(r[3])=="PRI",value,Text(r[5]),
-                IsGenerated:g is not null,HasDefault:hasDefault,IsIdentity:g is {Length:>1}&&Text(g[1])=="1",
-                GenerationExpression:g is {Length:>2}?Text(g[2]):"",Stored:g is {Length:>3}&&Text(g[3])=="1")
+                IsGenerated:isGeneratedColumn,HasDefault:hasDefault,IsIdentity:g is {Length:>1}&&Text(g[1])=="1",
+                GenerationExpression:generationExpression,Stored:g is {Length:>3}&&Text(g[3])=="1")
                 {Collation=collation,Extra=extra};
         }).ToArray();
     }

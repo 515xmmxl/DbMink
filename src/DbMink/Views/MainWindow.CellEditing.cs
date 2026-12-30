@@ -179,8 +179,10 @@ public sealed partial class MainWindow
         var parts=new List<string>{$"{action} {result.Applied} 个单元格"};
         if(result.SkippedReadOnly>0)parts.Add($"跳过 {result.SkippedReadOnly} 个只读单元格");
         if(result.SkippedNotNull>0)parts.Add($"跳过 {result.SkippedNotNull} 个不允许 NULL 的单元格");
+        if(result.SkippedNotNumeric>0)parts.Add($"跳过 {result.SkippedNotNumeric} 个非数字或溢出单元格");
         if(!string.IsNullOrEmpty(extra))parts.Add(extra);
-        _vm.Log(string.Join("，",parts)+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。",result.SkippedReadOnly>0||result.SkippedNotNull>0?"Warn":"Info");
+        bool warn=result.SkippedReadOnly>0||result.SkippedNotNull>0||result.SkippedNotNumeric>0;
+        _vm.Log(string.Join("，",parts)+"；改动已暂存，按 Ctrl+S 或点击“提交变更”后写入数据库。",warn?"Warn":"Info");
     }
 
     private void SetCellNull(object? sender,RoutedEventArgs e)
@@ -203,7 +205,9 @@ public sealed partial class MainWindow
         }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
     }
 
-    private void FillDown(object? sender,RoutedEventArgs e)
+    private void FillDown(object? sender,RoutedEventArgs e)=>FillSelection(increment:false);
+    private void FillIncrementDown(object? sender,RoutedEventArgs e)=>FillSelection(increment:true);
+    private void FillSelection(bool increment)
     {
         if(_vm.Busy || Results.IsReadOnly || !FlushGridEdits() || _vm.Tab?.Edits is not {} session)return;
         _vm.CancelPageLoad();
@@ -211,12 +215,14 @@ public sealed partial class MainWindow
         if(cells.Count==0){_vm.Log("请先选择要填充的单元格区域。","Warn");return;}
         if(!cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1))
         {
-            _vm.Log("向下填充至少需要同一列选中两行。","Warn");
+            _vm.Log((increment?"向下递增":"向下填充")+"至少需要同一列选中两行。","Warn");
             return;
         }
         try{
-            var result=session.FillDown(cells);
-            LogBatchResult("已向下填充：",result);
+            var result=increment?session.FillIncrement(cells):session.FillDown(cells);
+            if(increment && result.Applied==0 && result.SkippedNotNumeric>0)
+                _vm.Log(result.SkippedReadOnly>0?"所选单元格均不可编辑或首行不是数字，无法向下递增。":"无法向下递增：所选列首行不是数字或递增结果超出字段范围。","Warn");
+            else LogBatchResult(increment?"已向下递增：":"已向下填充：",result);
             UpdateEditControls();
             UpdateSelectionUi();
         }catch(Exception ex){_vm.Log(ex.Message,"Warn");}
@@ -428,7 +434,9 @@ public sealed partial class MainWindow
         EditCellMenu.IsEnabled=editable && hasActive && session!.CanEditColumn(active.ColumnIndex);
         SetCellValueMenu.IsEnabled=editable && hasEditableCell;
         NullCellMenu.IsEnabled=editable && hasEditableCell;
-        FillDownMenu.IsEnabled=editable && hasEditableCell && cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1);
+        bool canFill=editable && hasEditableCell && cells.GroupBy(c=>c.Column).Any(g=>g.Select(c=>c.Row).Distinct().Count()>1);
+        FillDownMenu.IsEnabled=canFill;
+        FillIncrementMenu.IsEnabled=canFill;
         DeleteRowMenu.IsEnabled=editable && rows.Length>0 && rows.Any(row=>row.Row.RowState!=DataRowState.Deleted);
         SelectColumnMenu.IsEnabled=!_vm.Busy && hasActive && _resultRows is {Count:>0};
         CopyCellMenu.IsEnabled=!_vm.Busy && hasActive;
@@ -458,8 +466,7 @@ public sealed partial class MainWindow
             && (_vm.Tab?.Connection is not {} connection || !_vm.IsClosed(connection));
         AddRowButton.IsEnabled=writable;
         DeleteRowButton.IsEnabled=writable && (HasTargetCells() || Results.SelectedItem is not null);
-        CommitEditsButton.IsEnabled=writable;
-        CommitEditsButton.Classes.Set("primary",session is {PendingCount:>0});
+        CommitEditsButton.IsEnabled=writable && session is {PendingCount:>0};
         RevertEditsButton.IsEnabled=session is not null && !_vm.Busy;
         UpdateEditStatus();
         UpdateSortMenuState();

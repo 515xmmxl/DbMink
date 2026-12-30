@@ -154,7 +154,7 @@ public sealed partial class MainWindow
         var rows=FilterRows.Children.OfType<FilterRow>().ToArray();
         bool many=rows.Length>1;
         // 第一条条件没有前置连接符；其余行在行尾选择与上一条的 AND/OR 关系
-        for(int i=0;i<rows.Length;i++){rows[i].ShowRemove(many);rows[i].ShowJoin(i>0);}
+        for(int i=0;i<rows.Length;i++){rows[i].ShowRemove(many);rows[i].ShowJoin(i>0,many);}
         var conditions=ReadConditions();
         bool changed=WhereFilter.IsVisible ? (WhereFilter.Text??"").Trim()!=tab.Filter
             : tab.AppliedFilter is {} applied ? !applied.Clauses.SequenceEqual(conditions.Clauses)

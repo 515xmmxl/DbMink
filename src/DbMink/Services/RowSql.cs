@@ -14,7 +14,7 @@ public static class RowSql
         var kind=tab.Connection?.Kind??DatabaseKind.MySQL;
         var table=tab.Table is {} obj ? provider.Qualified(obj) : provider.Quote("table_name");
         var columns=tab.Edits?.Columns;
-        var fields=Enumerable.Range(0,names.Count).Where(i=>columns is null || !columns[i].IsGenerated).ToArray();
+        var fields=Enumerable.Range(0,names.Count).Where(i=>columns is null || (!columns[i].IsGenerated && !(columns[i].IsIdentity && kind!=DatabaseKind.SQLite))).ToArray();
         string Name(int i)=>provider.Quote(names[i]);
         string Literal(object? value)=>value is Array and not byte[]
             ? throw new NotSupportedException("数组值无法安全转换为 SQL。")

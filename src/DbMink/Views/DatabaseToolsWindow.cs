@@ -144,7 +144,7 @@ public sealed class DatabaseToolsWindow : Window
         var files=await StorageProvider.OpenFilePickerAsync(new(){Title="导入表格",AllowMultiple=false,FileTypeFilter=[new("CSV / Excel"){Patterns=["*.csv","*.xlsx"]}]});if(files.Count==0)return;
         var excel=IsExcel(files[0].Name);
         await Run(async ct=>{
-            await using var provider=DbProviderFactory.Create(profile);var columns=(await provider.ColumnsAsync(table,ct)).Where(c=>!c.IsGenerated&&!c.IsTag).ToArray();
+            await using var provider=DbProviderFactory.Create(profile);var columns=(await provider.ColumnsAsync(table,ct)).Where(c=>!c.IsGenerated&&!c.IsTag&&!(c.IsIdentity&&profile.Kind!=DatabaseKind.SQLite)).ToArray();
             string[] header;
             await using(var headerRows=ReadImportRowsAsync(files[0],ct).GetAsyncEnumerator(ct)){
                 if(!await headerRows.MoveNextAsync())throw new FormatException(excel?"Excel 文件没有数据。":"CSV 文件为空。");
