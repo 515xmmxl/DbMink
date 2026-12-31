@@ -483,7 +483,7 @@ jobs:
     name: 同步 Release 到 Gitee
     needs: [prepare, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
