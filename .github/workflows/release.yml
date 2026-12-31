@@ -496,6 +496,9 @@ jobs:
           name: gitee-feeds
           path: gitee-feeds
       - name: 同步附件到 Gitee Release
+        id: gitee-sync
+        # Gitee 仅作国内镜像：个别网络失败不让整个 GitHub 发布标红
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
@@ -513,16 +516,18 @@ jobs:
           REPO="${GITEE_REPO:-${GITHUB_REPOSITORY#*/}}"
           BRANCH="${GITEE_BRANCH:-master}"
           API="https://gitee.com/api/v5/repos/${OWNER}/${REPO}"
+          # 海外 runner 到 Gitee 偶发连接重置（curl 35/56），全部请求带重试
+          CURL_RETRY=(--retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30)
           RELEASE_JSON="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json name,body)"
           RELEASE_NAME="$(printf '%s' "${RELEASE_JSON}" | jq -r '.name // empty')"
           RELEASE_BODY="$(printf '%s' "${RELEASE_JSON}" | jq -r '.body // empty')"
           [ -n "${RELEASE_NAME}" ] || RELEASE_NAME="${TAG}"
 
           # 查找同 tag Release，不存在则创建；已存在时复用，便于失败重试
-          RELEASE_ID="$(curl -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
+          RELEASE_ID="$(curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
             | jq -r --arg tag "${TAG}" '[.[] | select(.tag_name == $tag)][0].id // empty')"
           if [ -z "${RELEASE_ID}" ]; then
-            RELEASE_ID="$(curl -sS -f -X POST "${API}/releases" \
+            RELEASE_ID="$(curl "${CURL_RETRY[@]}" --max-time 60 -sS -f -X POST "${API}/releases" \
               --data-urlencode "access_token=${GITEE_TOKEN}" \
               --data-urlencode "tag_name=${TAG}" \
               --data-urlencode "name=${RELEASE_NAME}" \
@@ -537,7 +542,7 @@ jobs:
           fi
 
           # 拉取 GitHub Release 全部附件并上传到 Gitee，已存在则跳过
-          EXISTING_NAMES="$(curl -sS -f "${API}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" | jq -r '.[].name')"
+          EXISTING_NAMES="$(curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" | jq -r '.[] | (.name // .file)')"
           mkdir -p gitee-assets
           gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir gitee-assets --clobber
           for FILE in gitee-assets/*; do
@@ -547,10 +552,21 @@ jobs:
               echo "Gitee 附件已存在，跳过：${NAME}"
               continue
             fi
-            curl -sS -f -X POST "${API}/releases/${RELEASE_ID}/attach_files" \
+            if ! curl "${CURL_RETRY[@]}" --max-time 300 -sS -f -X POST "${API}/releases/${RELEASE_ID}/attach_files" \
               -F "access_token=${GITEE_TOKEN}" \
-              -F "file=@${FILE};filename=${NAME}" >/dev/null
-            echo "已上传 Gitee 附件：${NAME}"
+              -F "file=@${FILE};filename=${NAME}" >/dev/null; then
+              # 连接重置时服务端可能已收完文件：确认一次，避免重复上传同名附件
+              sleep 5
+              if curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" \
+                | jq -e --arg name "${NAME}" '[.[] | select((.name // .file) == $name)] | length > 0' >/dev/null; then
+                echo "Gitee 附件重试确认已存在：${NAME}"
+              else
+                echo "上传 Gitee 附件失败：${NAME}" >&2
+                exit 1
+              fi
+            else
+              echo "已上传 Gitee 附件：${NAME}"
+            fi
           done
           echo "Gitee Release：https://gitee.com/${OWNER}/${REPO}/releases/tag/${TAG}"
 
@@ -560,10 +576,10 @@ jobs:
           fi
           # Gitee 不支持 releases/latest/download 别名，用固定 stable 发行版承载最新 appcast
           FEED_TAG="stable"
-          FEED_RELEASE_ID="$(curl -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
+          FEED_RELEASE_ID="$(curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100" \
             | jq -r --arg tag "${FEED_TAG}" '[.[] | select(.tag_name == $tag)][0].id // empty')"
           if [ -z "${FEED_RELEASE_ID}" ]; then
-            FEED_RELEASE_ID="$(curl -sS -f -X POST "${API}/releases" \
+            FEED_RELEASE_ID="$(curl "${CURL_RETRY[@]}" --max-time 60 -sS -f -X POST "${API}/releases" \
               --data-urlencode "access_token=${GITEE_TOKEN}" \
               --data-urlencode "tag_name=${FEED_TAG}" \
               --data-urlencode "name=DbMink 自动更新源（自动维护，请勿删除）" \
@@ -577,22 +593,37 @@ jobs:
             exit 1
           fi
           # 先删除旧 appcast 再上传本次版本，保证固定地址始终返回最新更新源
-          curl -sS -f "${API}/releases/${FEED_RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" \
-            | jq -r '.[] | select(.name | startswith("appcast-")) | "\(.id) \(.name)"' \
+          curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases/${FEED_RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" \
+            | jq -r '.[] | select((.name // .file) | startswith("appcast-")) | "\(.id) \(.name // .file)"' \
             | while read -r ATTACH_ID ATTACH_NAME; do
                 [ -n "${ATTACH_ID}" ] || continue
-                curl -sS -f -X DELETE "${API}/releases/${FEED_RELEASE_ID}/attach_files/${ATTACH_ID}?access_token=${GITEE_TOKEN}" >/dev/null
+                curl "${CURL_RETRY[@]}" --max-time 60 -sS -f -X DELETE "${API}/releases/${FEED_RELEASE_ID}/attach_files/${ATTACH_ID}?access_token=${GITEE_TOKEN}" >/dev/null
                 echo "已移除旧 Gitee 更新源：${ATTACH_NAME}"
               done
           for FILE in gitee-feeds/appcast-*.xml; do
             [ -f "${FILE}" ] || continue
             NAME="$(basename "${FILE}")"
-            curl -sS -f -X POST "${API}/releases/${FEED_RELEASE_ID}/attach_files" \
+            if ! curl "${CURL_RETRY[@]}" --max-time 300 -sS -f -X POST "${API}/releases/${FEED_RELEASE_ID}/attach_files" \
               -F "access_token=${GITEE_TOKEN}" \
-              -F "file=@${FILE};filename=${NAME}" >/dev/null
-            echo "已上传 Gitee 更新源：${NAME}"
+              -F "file=@${FILE};filename=${NAME}" >/dev/null; then
+              sleep 5
+              if curl "${CURL_RETRY[@]}" --max-time 60 -sS -f "${API}/releases/${FEED_RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100" \
+                | jq -e --arg name "${NAME}" '[.[] | select((.name // .file) == $name)] | length > 0' >/dev/null; then
+                echo "Gitee 更新源重试确认已存在：${NAME}"
+              else
+                echo "上传 Gitee 更新源失败：${NAME}" >&2
+                exit 1
+              fi
+            else
+              echo "已上传 Gitee 更新源：${NAME}"
+            fi
           done
           echo "Gitee 自动更新源：https://gitee.com/${OWNER}/${REPO}/releases/download/${FEED_TAG}/appcast-win-x64.xml"
+
+      - name: Gitee 镜像同步结果
+        if: ${{ steps.gitee-sync.outcome == 'failure' }}
+        shell: bash
+        run: echo "::warning::Gitee 镜像同步未完成（GitHub 发布及更新源不受影响），请到 Gitee Release 页面手动补全附件"
 
   pages:
     name: 部署更新源到 GitHub Pages
